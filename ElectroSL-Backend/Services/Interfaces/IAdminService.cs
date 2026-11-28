@@ -7,6 +7,7 @@ public interface IAdminService
     // Technician Application Management
     Task<List<ApplicationListItemDto>> GetApplicationsByStatusAsync(string status);
     Task<ApplicationDetailDto?> GetApplicationDetailAsync(int profileId);
+    Task<string?> GetAdditionalQualificationStorageKeyAsync(int profileId, int index);
     Task<ReviewActionResult> ApproveApplicationAsync(int profileId, int adminUserId, int technicalSkillRating, string? assessmentNote = null);
     Task<ReviewActionResult> ApproveApplicationWithOverrideAsync(int profileId, string overrideReason, int adminUserId, int technicalSkillRating = 3, string? assessmentNote = null);
     Task<ReviewActionResult> UpdateTechnicalSkillRatingAsync(int profileId, int technicalSkillRating, string? assessmentNote, int adminUserId);

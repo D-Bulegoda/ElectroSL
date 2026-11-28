@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import adminService from '../../services/adminService';
 import StatusBadge from '../../components/admin/StatusBadge';
@@ -15,9 +15,9 @@ import {
   XIcon,
   EyeIcon,
   FileTextIcon,
+  DownloadIcon,
   ZapIcon,
-  ShieldAlertIcon,
-  RefreshCwIcon
+  ShieldAlertIcon
 } from '../../components/admin/AdminIcons';
 
 const ApplicationDetail = ({ profileId, onBack, onStatusUpdated }) => {
@@ -31,7 +31,8 @@ const ApplicationDetail = ({ profileId, onBack, onStatusUpdated }) => {
   const [error, setError] = useState(null);
 
   // Modals state
-  const [docModal, setDocModal] = useState({ isOpen: false, url: '', type: '', title: '' });
+  const [docModal, setDocModal] = useState({ isOpen: false, url: '', type: '', title: '', fileName: '' });
+  const [downloadingDocKey, setDownloadingDocKey] = useState(null);
   const [approvalModal, setApprovalModal] = useState(false);
   const [skillModal, setSkillModal] = useState(false);
   const [rejectModal, setRejectModal] = useState(false);
@@ -142,7 +143,38 @@ const ApplicationDetail = ({ profileId, onBack, onStatusUpdated }) => {
 
   const openDoc = (type, title) => {
     const url = adminService.getDocumentUrl(effectiveProfileId, type);
-    setDocModal({ isOpen: true, url, type, title });
+    setDocModal({ isOpen: true, url, type, title, fileName: `${type}_document` });
+  };
+
+  const openAdditionalDoc = (doc) => {
+    const url = adminService.getAdditionalDocumentUrl(effectiveProfileId, doc.index);
+    const inferredType = doc.contentType?.toLowerCase().includes('pdf') ? 'pdf' : 'image';
+    setDocModal({
+      isOpen: true,
+      url,
+      type: inferredType,
+      title: `Additional Qualification #${doc.index + 1}: ${detail?.name || 'Technician'}`,
+      fileName: doc.fileName || `qualification_${doc.index + 1}`
+    });
+  };
+
+  const handleDownloadAdditionalDoc = async (doc) => {
+    try {
+      setDownloadingDocKey(`additional-${doc.index}`);
+      const { blob } = await adminService.getAdditionalDocumentBlob(effectiveProfileId, doc.index, true);
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = doc.fileName || `qualification_${doc.index + 1}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(blobUrl);
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.message || 'Failed to download qualification document.' });
+    } finally {
+      setDownloadingDocKey(null);
+    }
   };
 
   if (loading) {
@@ -294,6 +326,11 @@ const ApplicationDetail = ({ profileId, onBack, onStatusUpdated }) => {
               <div>
                 <span className="admin-label">Email Address</span>
                 <div style={{ fontWeight: 600, color: '#0f172a' }}>{detail.email}</div>
+              </div>
+
+              <div>
+                <span className="admin-label">Sri Lankan NIC</span>
+                <div style={{ fontWeight: 600, color: '#000000' }}>{detail.nicNumber || 'Not provided'}</div>
               </div>
 
               <div>
@@ -515,6 +552,143 @@ const ApplicationDetail = ({ profileId, onBack, onStatusUpdated }) => {
                   <span style={{ color: '#dc2626', fontSize: '0.75rem', fontWeight: 600 }}>Missing</span>
                 )}
               </div>
+
+              {/* Additional Qualification Documents (Max 5) — 4-Color Palette (#0A192F, #000000, #C0C0C0, #FFFFFF) */}
+              <div
+                style={{
+                  border: '1px solid #C0C0C0',
+                  borderRadius: '6px',
+                  overflow: 'hidden',
+                  backgroundColor: '#FFFFFF'
+                }}
+              >
+                <div
+                  style={{
+                    backgroundColor: '#0A192F',
+                    color: '#FFFFFF',
+                    padding: '0.65rem 0.85rem',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center'
+                  }}
+                >
+                  <span style={{ fontWeight: 700, fontSize: '0.8125rem' }}>
+                    Additional Qualification Documents
+                  </span>
+                  <span
+                    style={{
+                      backgroundColor: '#FFFFFF',
+                      color: '#000000',
+                      border: '1px solid #C0C0C0',
+                      borderRadius: '999px',
+                      padding: '0.1rem 0.55rem',
+                      fontSize: '0.72rem',
+                      fontWeight: 700
+                    }}
+                  >
+                    {(detail.additionalQualificationDocuments || []).length} / 5
+                  </span>
+                </div>
+
+                {(!detail.additionalQualificationDocuments || detail.additionalQualificationDocuments.length === 0) ? (
+                  <div style={{ padding: '0.85rem', fontSize: '0.78rem', color: '#000000', backgroundColor: '#FFFFFF' }}>
+                    No additional qualification documents uploaded by applicant.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', padding: '0.75rem', backgroundColor: '#FFFFFF' }}>
+                    {detail.additionalQualificationDocuments.map((doc) => (
+                      <div
+                        key={`add-doc-${doc.index}`}
+                        style={{
+                          padding: '0.65rem 0.75rem',
+                          border: '1px solid #C0C0C0',
+                          borderRadius: '4px',
+                          backgroundColor: '#FFFFFF',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '0.6rem',
+                          flexWrap: 'wrap'
+                        }}
+                      >
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div
+                            style={{
+                              fontWeight: 700,
+                              color: '#000000',
+                              fontSize: '0.8rem',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap'
+                            }}
+                          >
+                            Qualification #{doc.index + 1} — {doc.fileName}
+                          </div>
+                          <span
+                            style={{
+                              display: 'inline-block',
+                              marginTop: '0.2rem',
+                              padding: '0.08rem 0.45rem',
+                              borderRadius: '3px',
+                              border: '1px solid #C0C0C0',
+                              backgroundColor: '#0A192F',
+                              color: '#FFFFFF',
+                              fontSize: '0.6875rem',
+                              fontWeight: 600
+                            }}
+                          >
+                            {doc.contentType?.toLowerCase().includes('pdf') ? 'PDF' : 'IMAGE'}
+                          </span>
+                        </div>
+
+                        <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                          <button
+                            type="button"
+                            onClick={() => openAdditionalDoc(doc)}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.3rem',
+                              padding: '0.3rem 0.6rem',
+                              fontSize: '0.75rem',
+                              fontWeight: 600,
+                              backgroundColor: '#0A192F',
+                              color: '#FFFFFF',
+                              border: '1px solid #0A192F',
+                              borderRadius: '4px',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            <EyeIcon size={12} /> Preview
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={downloadingDocKey === `additional-${doc.index}`}
+                            onClick={() => handleDownloadAdditionalDoc(doc)}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.3rem',
+                              padding: '0.3rem 0.6rem',
+                              fontSize: '0.75rem',
+                              fontWeight: 600,
+                              backgroundColor: '#FFFFFF',
+                              color: '#000000',
+                              border: '1px solid #C0C0C0',
+                              borderRadius: '4px',
+                              cursor: downloadingDocKey === `additional-${doc.index}` ? 'not-allowed' : 'pointer'
+                            }}
+                          >
+                            <DownloadIcon size={12} />
+                            {downloadingDocKey === `additional-${doc.index}` ? 'Downloading...' : 'Download'}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
@@ -597,10 +771,11 @@ const ApplicationDetail = ({ profileId, onBack, onStatusUpdated }) => {
       {/* Document Modal */}
       <DocumentViewer
         isOpen={docModal.isOpen}
-        onClose={() => setDocModal({ isOpen: false, url: '', type: '', title: '' })}
+        onClose={() => setDocModal({ isOpen: false, url: '', type: '', title: '', fileName: '' })}
         documentUrl={docModal.url}
         docType={docModal.type}
         title={docModal.title}
+        fileName={docModal.fileName}
       />
 
       {/* Rejection Modal */}

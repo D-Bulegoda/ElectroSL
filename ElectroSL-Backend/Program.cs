@@ -17,6 +17,10 @@ var builder = WebApplication.CreateBuilder(args);
 // 1. Controller and API configuration
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
+builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(options =>
+{
+    options.MultipartBodyLengthLimit = 40 * 1024 * 1024; // 40 MB cap for KYC + max 5 qualification files
+});
 
 // 2. Swagger with JWT Bearer configuration
 builder.Services.AddSwaggerGen(options =>
@@ -64,9 +68,9 @@ try
 }
 catch
 {
-    // Fallback when the database cannot be reached.
+    // Fallback targeting MariaDB 10.4.32 when the database cannot be reached.
     serverVersion =
-        ServerVersion.Parse("10.11.16-mariadb");
+        new MariaDbServerVersion(new Version(10, 4, 32));
 }
 
 builder.Services.AddDbContext<ElectroSLDbContext>(options =>

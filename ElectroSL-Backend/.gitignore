@@ -480,3 +480,7 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Protected upload storage directories (outside wwwroot)
+PrivateStorage/
+Storage/

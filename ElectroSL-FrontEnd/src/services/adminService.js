@@ -62,12 +62,20 @@ export const adminService = {
     return fetchWithAuth(`/admin/applications/${profileId}/audit-logs`, { method: 'GET' });
   },
 
-  getDocumentUrl: (profileId, docType) => {
-    return `${API_BASE_URL}/admin/applications/${profileId}/document/${docType}`;
+  getDocumentUrl: (profileId, docType, download = false) => {
+    return `${API_BASE_URL}/admin/applications/${profileId}/document/${docType}${download ? '?download=true' : ''}`;
   },
 
-  getDocumentBlob: async (profileId, docType) => {
-    return fetchBlobWithAuth(`/admin/applications/${profileId}/document/${docType}`);
+  getDocumentBlob: async (profileId, docType, download = false) => {
+    return fetchBlobWithAuth(`/admin/applications/${profileId}/document/${docType}${download ? '?download=true' : ''}`);
+  },
+
+  getAdditionalDocumentUrl: (profileId, index, download = false) => {
+    return `${API_BASE_URL}/admin/applications/${profileId}/document/additional/${index}${download ? '?download=true' : ''}`;
+  },
+
+  getAdditionalDocumentBlob: async (profileId, index, download = false) => {
+    return fetchBlobWithAuth(`/admin/applications/${profileId}/document/additional/${index}${download ? '?download=true' : ''}`);
   },
 
   // Dashboard Stats

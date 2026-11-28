@@ -111,8 +111,10 @@ public class AdminService : IAdminService
             Email = user.Email,
             Specialization = profile.Specialization,
             VerificationStatus = profile.VerificationStatus,
+            NicNumber = profile.NicNumber,
             NvqCertificateUrl = profile.NvqCertificateUrl,
             NicDocumentUrl = profile.NicDocumentUrl,
+            AdditionalQualificationDocuments = ParseAdditionalQualificationDocs(profile.AdditionalQualificationUrlsJson),
             CreatedAt = user.CreatedAt,
 
             SimulatorPassed = simResult?.IsPassed ?? false,
@@ -133,6 +135,66 @@ public class AdminService : IAdminService
             WalletBalance = profile.AppWalletBalance,
             AuditLogs = auditLogs
         };
+    }
+
+    public async Task<string?> GetAdditionalQualificationStorageKeyAsync(int profileId, int index)
+    {
+        if (index < 0) return null;
+
+        var json = await _context.ElectricianProfiles
+            .AsNoTracking()
+            .Where(p => p.ProfileId == profileId)
+            .Select(p => p.AdditionalQualificationUrlsJson)
+            .FirstOrDefaultAsync();
+
+        var keys = DeserializeStorageKeys(json);
+        return index < keys.Count ? keys[index] : null;
+    }
+
+    private static List<string> DeserializeStorageKeys(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return new List<string>();
+        }
+
+        try
+        {
+            var keys = System.Text.Json.JsonSerializer.Deserialize<List<string>>(json);
+            return keys?.Where(k => !string.IsNullOrWhiteSpace(k)).ToList() ?? new List<string>();
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return new List<string>();
+        }
+    }
+
+    private static List<AdditionalQualificationDocumentDto> ParseAdditionalQualificationDocs(string? json)
+    {
+        var keys = DeserializeStorageKeys(json);
+        var docs = new List<AdditionalQualificationDocumentDto>(keys.Count);
+
+        for (int i = 0; i < keys.Count; i++)
+        {
+            var fileName = Path.GetFileName(keys[i].Trim());
+            var ext = Path.GetExtension(fileName).ToLowerInvariant();
+            var contentType = ext switch
+            {
+                ".pdf" => "application/pdf",
+                ".jpg" or ".jpeg" => "image/jpeg",
+                ".png" => "image/png",
+                _ => "application/octet-stream"
+            };
+
+            docs.Add(new AdditionalQualificationDocumentDto
+            {
+                Index = i,
+                FileName = fileName,
+                ContentType = contentType
+            });
+        }
+
+        return docs;
     }
 
     public async Task<ReviewActionResult> ApproveApplicationAsync(int profileId, int adminUserId, int technicalSkillRating, string? assessmentNote = null)

@@ -15,17 +15,20 @@ public class AdminController : ControllerBase
 {
     private readonly IAdminService _adminService;
     private readonly IDocumentStorageService _documentStorageService;
+    private readonly IMediaStorageService _mediaStorageService;
     private readonly IAdminFinancialService _financialService;
     private readonly IAdminAuditService _auditService;
 
     public AdminController(
         IAdminService adminService, 
         IDocumentStorageService documentStorageService,
+        IMediaStorageService mediaStorageService,
         IAdminFinancialService financialService,
         IAdminAuditService auditService)
     {
         _adminService = adminService;
         _documentStorageService = documentStorageService;
+        _mediaStorageService = mediaStorageService;
         _financialService = financialService;
         _auditService = auditService;
     }
@@ -55,7 +58,7 @@ public class AdminController : ControllerBase
     }
 
     [HttpGet("applications/{profileId}/document/{docType}")]
-    public async Task<IActionResult> GetDocument(int profileId, string docType)
+    public async Task<IActionResult> GetDocument(int profileId, string docType, [FromQuery] bool download = false)
     {
         var application = await _adminService.GetApplicationDetailAsync(profileId);
         if (application == null)
@@ -79,6 +82,39 @@ public class AdminController : ControllerBase
         if (result == null)
         {
             return NotFound(new { message = $"The {docType.ToUpper()} document file could not be found in secure storage." });
+        }
+
+        if (download)
+        {
+            return File(result.Value.Stream, result.Value.ContentType, result.Value.FileName);
+        }
+
+        return File(result.Value.Stream, result.Value.ContentType, enableRangeProcessing: true);
+    }
+
+    [HttpGet("applications/{profileId:int}/document/additional/{index:int}")]
+    public async Task<IActionResult> GetAdditionalQualificationDocument(
+        int profileId,
+        int index,
+        [FromQuery] bool download = false)
+    {
+        var storageKey = await _adminService.GetAdditionalQualificationStorageKeyAsync(profileId, index);
+        if (string.IsNullOrWhiteSpace(storageKey))
+        {
+            return NotFound(new { message = $"Additional qualification document #{index + 1} was not found for application #{profileId}." });
+        }
+
+        var result = _mediaStorageService.GetProtectedFileStream(storageKey)
+            ?? _documentStorageService.GetDocumentStream(storageKey);
+
+        if (result == null)
+        {
+            return NotFound(new { message = "The requested qualification document could not be found in secure storage." });
+        }
+
+        if (download)
+        {
+            return File(result.Value.Stream, result.Value.ContentType, result.Value.FileName);
         }
 
         return File(result.Value.Stream, result.Value.ContentType, enableRangeProcessing: true);

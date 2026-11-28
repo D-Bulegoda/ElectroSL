@@ -9,8 +9,10 @@ public class ApplicationDetailDto
     public string Email { get; set; } = string.Empty;
     public string Specialization { get; set; } = string.Empty;
     public string VerificationStatus { get; set; } = string.Empty;
+    public string NicNumber { get; set; } = string.Empty;
     public string NvqCertificateUrl { get; set; } = string.Empty;
     public string NicDocumentUrl { get; set; } = string.Empty;
+    public List<AdditionalQualificationDocumentDto> AdditionalQualificationDocuments { get; set; } = new();
     public DateTime CreatedAt { get; set; }
 
     // Simulator Results
@@ -36,4 +38,11 @@ public class ApplicationDetailDto
 
     // Persistent Audit History Log
     public List<TechnicianAuditLogDto> AuditLogs { get; set; } = new();
+}
+
+public class AdditionalQualificationDocumentDto
+{
+    public int Index { get; set; }
+    public string FileName { get; set; } = string.Empty;
+    public string ContentType { get; set; } = string.Empty;
 }
