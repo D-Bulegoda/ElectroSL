@@ -14,6 +14,11 @@ public class ElectricianProfile
 
     public string NvqCertificateUrl { get; set; } = string.Empty;
     public string NicDocumentUrl { get; set; } = string.Empty;
+
+    [MaxLength(12)]
+    public string NicNumber { get; set; } = string.Empty;
+
+    public string? AdditionalQualificationUrlsJson { get; set; }
     public string Specialization { get; set; } = string.Empty;
 
     // Verification state

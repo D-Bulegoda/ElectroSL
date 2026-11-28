@@ -91,6 +91,9 @@ namespace ElectroSL_Backend.Migrations
 
                     MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("ProfileId"));
 
+                    b.Property<string>("AdditionalQualificationUrlsJson")
+                        .HasColumnType("longtext");
+
                     b.Property<decimal>("AppWalletBalance")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
@@ -112,6 +115,13 @@ namespace ElectroSL_Backend.Migrations
                         .ValueGeneratedOnAdd()
                         .HasMaxLength(500)
                         .HasColumnType("varchar(500)")
+                        .HasDefaultValue("");
+
+                    b.Property<string>("NicNumber")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(12)
+                        .HasColumnType("varchar(12)")
                         .HasDefaultValue("");
 
                     b.Property<string>("NvqCertificateUrl")

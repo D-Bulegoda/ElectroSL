@@ -56,7 +56,9 @@ public class ElectroSLDbContext : DbContext
             entity.Property(ep => ep.AppWalletBalance).HasPrecision(18, 2);
             entity.Property(ep => ep.OutstandingCommissionDebt).HasPrecision(18, 2);
             entity.Property(ep => ep.Specialization).HasMaxLength(100);
+            entity.Property(ep => ep.NicNumber).HasMaxLength(12).HasDefaultValue(string.Empty);
             entity.Property(ep => ep.NicDocumentUrl).HasMaxLength(500).HasDefaultValue(string.Empty);
+            entity.Property(ep => ep.AdditionalQualificationUrlsJson).HasColumnType("longtext");
             entity.Property(ep => ep.VerificationStatus).HasMaxLength(50).HasDefaultValue("Pending").IsConcurrencyToken();
             entity.Property(ep => ep.ReviewedAt).IsConcurrencyToken();
 
