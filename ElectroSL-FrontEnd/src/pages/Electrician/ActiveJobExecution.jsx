@@ -1,6 +1,23 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import PortalPageHeader from '../../components/portal/PortalPageHeader';
+import SegmentedPinInput from '../../components/portal/SegmentedPinInput';
+import {
+  CheckIcon,
+  KeyIcon,
+  LockIcon,
+  NavigationIcon,
+  WrenchIcon,
+} from '../../components/portal/PortalIcons';
 import { fetchWithAuth } from '../../services/api';
+import { formatDateTime } from '../../utils/formattingHelpers';
+
+const EXECUTION_STEPS = [
+  { num: 1, label: 'Travel to Customer' },
+  { num: 2, label: 'Confirm Arrival & Enter Customer PIN' },
+  { num: 3, label: 'Work & Equipment Log' },
+  { num: 4, label: 'Complete Job' },
+];
 
 export default function ActiveJobExecution() {
   const location = useLocation();
@@ -10,11 +27,13 @@ export default function ActiveJobExecution() {
   const [jobs, setJobs] = useState([]);
   const [selectedJobId, setSelectedJobId] = useState(initialJobId);
   const [job, setJob] = useState(null);
+  const [arrivalConfirmed, setArrivalConfirmed] = useState(false);
   const [otp, setOtp] = useState('');
-  const [otpMessage, setOtpMessage] = useState('');
-  const [isError, setIsError] = useState(false);
+  const [feedback, setFeedback] = useState(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+
+  const firstPinInputRef = useRef(null);
 
   const loadJob = useCallback(async (jobId) => {
     if (!jobId) {
@@ -25,8 +44,7 @@ export default function ActiveJobExecution() {
       const detail = await fetchWithAuth(`/job/${jobId}`);
       setJob(detail);
     } catch (err) {
-      setIsError(true);
-      setOtpMessage(err.message || 'Unable to load job details.');
+      setFeedback({ type: 'error', text: err.message || 'Unable to load job details.' });
     }
   }, []);
 
@@ -42,8 +60,7 @@ export default function ActiveJobExecution() {
         await loadJob(targetId);
       }
     } catch (err) {
-      setIsError(true);
-      setOtpMessage(err.message || 'Could not load your jobs.');
+      setFeedback({ type: 'error', text: err.message || 'Could not load your assigned jobs.' });
     } finally {
       setLoading(false);
     }
@@ -57,11 +74,21 @@ export default function ActiveJobExecution() {
     return () => { active = false; };
   }, [loadJobs]);
 
+  const handleConfirmArrival = () => {
+    setArrivalConfirmed(true);
+    setFeedback(null);
+    setTimeout(() => {
+      firstPinInputRef.current?.focus();
+    }, 50);
+  };
+
   const verifyAndStartJob = async () => {
-    if (!job?.jobId || otp.length !== 6) return;
+    if (!job?.jobId || otp.length !== 6) {
+      setFeedback({ type: 'error', text: 'Enter the full 6-digit Customer Start PIN.' });
+      return;
+    }
     setSubmitting(true);
-    setOtpMessage('');
-    setIsError(false);
+    setFeedback(null);
 
     try {
       const res = await fetchWithAuth(`/job/${job.jobId}/start`, {
@@ -69,12 +96,17 @@ export default function ActiveJobExecution() {
         body: JSON.stringify({ otpCode: otp }),
       });
       setOtp('');
-      setOtpMessage(res.message || 'OTP verified! Job is now In Progress.');
+      setFeedback({
+        type: 'success',
+        text: res.message || `Job #${job.jobId} PIN verified. Work is now In Progress.`,
+      });
       await loadJob(job.jobId);
       await loadJobs();
     } catch (err) {
-      setIsError(true);
-      setOtpMessage(err.message || 'OTP verification failed.');
+      setFeedback({
+        type: 'error',
+        text: err.message || 'Invalid Customer PIN. Please check the 6-digit code with the customer.',
+      });
     } finally {
       setSubmitting(false);
     }
@@ -83,17 +115,18 @@ export default function ActiveJobExecution() {
   const handleCompleteJob = async () => {
     if (!job?.jobId) return;
     setSubmitting(true);
-    setOtpMessage('');
-    setIsError(false);
+    setFeedback(null);
 
     try {
       const res = await fetchWithAuth(`/job/${job.jobId}/complete`, { method: 'POST' });
-      setOtpMessage(res.message || 'Job marked Completed.');
+      setFeedback({
+        type: 'success',
+        text: res.message || `Job #${job.jobId} marked Completed.`,
+      });
       await loadJob(job.jobId);
       await loadJobs();
     } catch (err) {
-      setIsError(true);
-      setOtpMessage(err.message || 'Unable to complete job.');
+      setFeedback({ type: 'error', text: err.message || 'Unable to complete job.' });
     } finally {
       setSubmitting(false);
     }
@@ -104,24 +137,45 @@ export default function ActiveJobExecution() {
   const isInProgressStage = statusNormalized === 'inprogress' || statusNormalized === 'in progress';
   const isCompletedStage = statusNormalized === 'completed';
 
+  const activeStepNumber = isCompletedStage
+    ? 4
+    : isInProgressStage
+    ? 3
+    : arrivalConfirmed
+    ? 2
+    : 1;
+
   return (
-    <div className="active-job-page">
-      <Link to="/electrician/dashboard" className="back-link">← Back to Dashboard</Link>
-      <h1>Active Job Execution</h1>
-      <p>Manage your assigned and ongoing jobs.</p>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', maxWidth: '1080px' }}>
+      <PortalPageHeader
+        backTo="/electrician/dashboard"
+        backLabel="Back"
+        title="Active Job Execution"
+        status={job?.status}
+        subtitle={
+          job
+            ? `Job ID: #${job.jobId} • Customer: ${job.customerName || `#${job.customerId}`}${job.startedAt ? ` • Work Started: ${formatDateTime(job.startedAt)}` : ''}`
+            : 'Confirm arrival, verify the customer Start PIN, log equipment used, and mark work complete.'
+        }
+      />
 
       {jobs.length > 0 && (
-        <div style={{ marginBottom: '1rem' }}>
+        <div className="portal-card" style={{ padding: '1rem 1.25rem' }}>
+          <label className="portal-label" style={{ display: 'block', marginBottom: '0.4rem' }}>
+            Select Assigned Job
+          </label>
           <select
+            className="portal-select"
             value={selectedJobId || ''}
             onChange={(e) => {
               const id = Number(e.target.value);
               setSelectedJobId(id);
               setOtp('');
-              setOtpMessage('');
+              setArrivalConfirmed(false);
+              setFeedback(null);
               loadJob(id);
             }}
-            style={{ padding: '0.55rem', borderRadius: '6px', border: '1px solid #cbd5e1', minWidth: '280px' }}
+            style={{ maxWidth: '440px' }}
           >
             {jobs.map((j) => (
               <option key={j.jobId} value={j.jobId}>
@@ -133,89 +187,172 @@ export default function ActiveJobExecution() {
       )}
 
       {loading ? (
-        <p>Loading assigned jobs...</p>
+        <div className="portal-card" style={{ padding: '2.5rem', textAlign: 'center', color: '#0b2545' }}>
+          Loading assigned job details...
+        </div>
       ) : !job ? (
-        <div className="active-job-card">
-          <p>No active jobs found. Accept an available job from Job Requests to get started.</p>
-          <Link to="/electrician/jobs" className="primary-button">Browse Job Requests</Link>
+        <div className="portal-card" style={{ padding: '2.5rem', textAlign: 'center' }}>
+          <p style={{ margin: '0 0 1rem 0', color: '#0b2545' }}>
+            No active assigned jobs found. Accept an available job from Job Alerts to begin.
+          </p>
+          <Link to="/electrician/alerts" className="portal-btn portal-btn-primary">
+            Browse Job Alerts
+          </Link>
         </div>
       ) : (
-        <div className="active-job-card">
-          <div className="active-job-header">
-            <h2>{job.jobType} Request</h2>
-            <span className={`job-status ${statusNormalized}`}>{job.status}</span>
-          </div>
-
-          <div className="active-job-details">
-            <p><strong>Job ID:</strong> #{job.jobId}</p>
-            <p><strong>Customer:</strong> {job.customerName || `Customer #${job.customerId}`}</p>
-            <p><strong>Phone:</strong> {job.customerPhone || 'Not provided'}</p>
-            <p><strong>Customer Address:</strong> {job.customerAddress || 'See map coordinates'}</p>
-            <p><strong>Description:</strong> {job.description}</p>
-            {job.agreedLabourAmount != null && (
-              <p><strong>Agreed Labour Amount:</strong> LKR {Number(job.agreedLabourAmount).toLocaleString()}</p>
-            )}
-          </div>
-
-          {otpMessage && (
-            <p className={isError ? 'otp-error' : 'otp-success'} style={{ margin: '0.75rem 0', fontWeight: 600 }}>
-              {otpMessage}
-            </p>
-          )}
-
-          {isAssignedStage && (
-            <div className="otp-verification-section">
-              <h3>Customer OTP Verification</h3>
-              <p>Ask the customer for their live Start OTP shown on their Live Job Tracking screen to begin work.</p>
-
-              <input
-                type="text"
-                placeholder="Enter 6-digit OTP"
-                value={otp}
-                onChange={(e) => {
-                  setOtp(e.target.value.replace(/\D/g, ''));
-                  setOtpMessage('');
-                }}
-                maxLength={6}
-              />
-
-              <button
-                type="button"
-                onClick={verifyAndStartJob}
-                disabled={otp.length !== 6 || submitting}
-              >
-                {submitting ? 'Verifying...' : 'Verify OTP & Start Job'}
-              </button>
+        <>
+          {/* 4-Step Execution Workflow Bar */}
+          <section className="portal-card" style={{ padding: '1rem 1.25rem' }}>
+            <div className="portal-stepper">
+              {EXECUTION_STEPS.map((step) => {
+                const completed = step.num < activeStepNumber || isCompletedStage;
+                const active = step.num === activeStepNumber && !isCompletedStage;
+                return (
+                  <div
+                    key={step.num}
+                    className={`portal-step ${completed ? 'completed' : active ? 'active' : ''}`}
+                  >
+                    <span className="portal-step-num">{completed ? '✓' : step.num}</span>
+                    <span className="portal-step-text">Step {step.num}: {step.label}</span>
+                  </div>
+                );
+              })}
             </div>
-          )}
+          </section>
 
-          <div className="job-progress">
-            <h3>Job Progress</h3>
-            <div className="progress-steps">
-              <span className={!isAssignedStage ? 'completed-step' : 'current-step'}>Assigned</span>
-              <span className={isCompletedStage ? 'completed-step' : isInProgressStage ? 'current-step' : ''}>
-                In Progress
+          {/* Job Summary Details */}
+          <section className="portal-card">
+            <div className="portal-card-header">
+              <h2 className="portal-card-title">{job.jobType} Service Details</h2>
+              <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#0A192F' }}>
+                {job.agreedLabourAmount != null
+                  ? `Agreed Labour: LKR ${Number(job.agreedLabourAmount).toLocaleString()}`
+                  : 'Standard Dispatch'}
               </span>
-              <span className={isCompletedStage ? 'completed-step' : ''}>Completed</span>
             </div>
-          </div>
 
-          <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginTop: '1rem' }}>
-            <Link to={`/electrician/equipment?jobId=${job.jobId}`} className="secondary-button">
-              🧰 Log Equipment Used
-            </Link>
-            {isInProgressStage && (
-              <button
-                type="button"
-                onClick={handleCompleteJob}
-                disabled={submitting}
-                className="primary-button"
-              >
-                {submitting ? 'Updating...' : '✓ Mark Job Completed'}
-              </button>
-            )}
-          </div>
-        </div>
+            <div className="portal-grid-2">
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', fontSize: '0.84rem' }}>
+                <div><strong>Customer Name:</strong> {job.customerName || `Customer #${job.customerId}`}</div>
+                <div><strong>Customer Phone:</strong> {job.customerPhone || 'Not provided'}</div>
+                <div><strong>Address:</strong> {job.customerAddress || 'See dispatch coordinates'}</div>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', fontSize: '0.84rem' }}>
+                <div><strong>Job Reference:</strong> #{job.jobId}</div>
+                <div><strong>Site Coordinates:</strong> {Number(job.locationLat || 0).toFixed(5)}, {Number(job.locationLng || 0).toFixed(5)}</div>
+                <div><strong>Description:</strong> {job.description}</div>
+              </div>
+            </div>
+          </section>
+
+          {feedback && (
+            <div className={`portal-banner ${feedback.type === 'success' ? 'portal-banner-navy' : 'portal-banner-alert'}`}>
+              <span>{feedback.text}</span>
+            </div>
+          )}
+
+          {/* Step 2: Customer Arrival & Segmented OTP PIN Verification */}
+          {isAssignedStage && (
+            <section className="portal-pin-card">
+              <div className="portal-card-header">
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                  <KeyIcon size={17} color="#0A192F" />
+                  <h2 className="portal-card-title">Customer Arrival &amp; Start PIN Verification</h2>
+                </div>
+              </div>
+
+              {!arrivalConfirmed ? (
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+                  <p style={{ margin: 0, color: '#0b2545', fontSize: '0.84rem', maxWidth: '640px' }}>
+                    Step 1 complete when you reach the customer premises. Confirm arrival below to open the 6-digit Start PIN keypad and ask the customer for their PIN.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleConfirmArrival}
+                    className="portal-btn portal-btn-primary portal-btn-lg"
+                  >
+                    <NavigationIcon size={15} color="#FFFFFF" />
+                    <span>I Have Arrived at Customer Location</span>
+                  </button>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                  <div className="portal-banner" style={{ padding: '0.75rem 1rem', background: '#F8FAFC' }}>
+                    <span style={{ fontWeight: 700, color: '#000000' }}>
+                      Arrival Confirmed — Ask the customer for the 6-digit Start PIN shown on their ElectroSL Dashboard.
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="portal-label" style={{ display: 'block', marginBottom: '0.5rem' }}>
+                      Enter Customer 6-Digit Start PIN
+                    </label>
+                    <SegmentedPinInput
+                      value={otp}
+                      onChange={(val) => {
+                        setOtp(val);
+                        if (feedback) setFeedback(null);
+                      }}
+                      inputRef={firstPinInputRef}
+                      disabled={submitting}
+                      onEnter={verifyAndStartJob}
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      onClick={verifyAndStartJob}
+                      disabled={otp.length !== 6 || submitting}
+                      className="portal-btn portal-btn-primary portal-btn-lg"
+                    >
+                      <CheckIcon size={15} color="#FFFFFF" />
+                      <span>{submitting ? 'Verifying PIN...' : 'Verify PIN & Start Work'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Step 3 & 4 Unlocked Actions when InProgress or Completed */}
+          {(isInProgressStage || isCompletedStage) && (
+            <section className="portal-card">
+              <div className="portal-card-header">
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <LockIcon size={16} color="#0A192F" />
+                  <h2 className="portal-card-title">
+                    {isCompletedStage ? 'Job Completed Summary' : 'PIN Verified — Work & Equipment Log Unlocked'}
+                  </h2>
+                </div>
+                {job.startedAt && (
+                  <span style={{ fontSize: '0.78rem', color: '#0b2545', fontWeight: 600 }}>
+                    Started: {formatDateTime(job.startedAt)}
+                  </span>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                <Link to={`/electrician/equipment?jobId=${job.jobId}`} className="portal-btn portal-btn-secondary">
+                  <WrenchIcon size={15} color="#060b14" />
+                  <span>Log Equipment &amp; Materials Used</span>
+                </Link>
+
+                {isInProgressStage && (
+                  <button
+                    type="button"
+                    onClick={handleCompleteJob}
+                    disabled={submitting}
+                    className="portal-btn portal-btn-dark"
+                  >
+                    <CheckIcon size={15} color="#FFFFFF" />
+                    <span>{submitting ? 'Completing...' : 'Mark Job Completed'}</span>
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
+        </>
       )}
     </div>
   );

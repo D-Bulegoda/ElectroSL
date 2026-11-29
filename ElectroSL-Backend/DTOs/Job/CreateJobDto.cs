@@ -24,4 +24,6 @@ public class CreateJobDto
     public string? PreferredTime { get; set; }
 
     public bool IsEmergency { get; set; } = false;
+
+    public int? PreferredElectricianId { get; set; }
 }

@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import PortalPageHeader, { PortalStarRating, PortalStatusPill } from '../../components/portal/PortalPageHeader';
 import { fetchWithAuth } from '../../services/api';
 import { getAuthSession, getMyProfile, updateMyProfile } from '../../services/authService';
 
@@ -29,7 +30,7 @@ export default function UserProfile() {
   const [nvqFile, setNvqFile] = useState(null);
   const [message, setMessage] = useState(null);
 
-  const loadProfile = async () => {
+  const loadProfile = useCallback(async () => {
     try {
       setLoading(true);
       const data = await getMyProfile();
@@ -47,7 +48,7 @@ export default function UserProfile() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (!session?.token) {
@@ -59,7 +60,7 @@ export default function UserProfile() {
       if (active) loadProfile();
     });
     return () => { active = false; };
-  }, [navigate, session?.token]);
+  }, [loadProfile, navigate, session?.token]);
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -107,6 +108,7 @@ export default function UserProfile() {
       setNicFile(null);
       setNvqFile(null);
       setMessage({ type: 'success', text: res?.message || 'Documents updated. Application returned to Pending review.' });
+      window.dispatchEvent(new Event('electrosl-electrician-status-change'));
       await loadProfile();
     } catch (err) {
       setMessage({ type: 'error', text: err.message || 'Document upload failed.' });
@@ -115,149 +117,141 @@ export default function UserProfile() {
     }
   };
 
-  const backPath = profile?.role === 'Electrician' ? '/electrician/dashboard' : '/customer/home';
+  const backPath = profile?.role === 'Electrician' || session?.role === 'Electrician'
+    ? '/electrician/dashboard'
+    : '/customer/dashboard';
 
   return (
-    <div className="page-container" style={{ maxWidth: '820px', margin: '0 auto', padding: '2rem 1.25rem' }}>
-      <Link to={backPath} className="back-link">
-        ← Back to Dashboard
-      </Link>
-
-      <div style={{ margin: '1rem 0 1.5rem 0' }}>
-        <h1 className="page-title" style={{ marginBottom: '0.25rem' }}>My Profile &amp; Account Status</h1>
-        <p style={{ color: '#64748b', margin: 0 }}>
-          Update your contact details, Sri Lankan `+94` mobile number, and address. Changes synchronize live with ElectroSL administration.
-        </p>
-      </div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', maxWidth: '880px' }}>
+      <PortalPageHeader
+        backTo={backPath}
+        backLabel="Back"
+        title="My Profile & Account Status"
+        status={profile?.accountStatus || 'Active'}
+        subtitle={`User ID: #${profile?.userId || session?.user?.userId || '—'} • Sri Lankan +94 Contact & Address Synchronization`}
+      />
 
       {message && (
-        <div
-          style={{
-            padding: '0.85rem 1rem',
-            marginBottom: '1.25rem',
-            borderRadius: '8px',
-            backgroundColor: message.type === 'success' ? '#f0fdf4' : '#fef2f2',
-            border: `1px solid ${message.type === 'success' ? '#bbf7d0' : '#fecaca'}`,
-            color: message.type === 'success' ? '#166534' : '#991b1b',
-            fontWeight: 500,
-          }}
-        >
-          {message.text}
+        <div className={`portal-banner ${message.type === 'success' ? 'portal-banner-navy' : 'portal-banner-alert'}`}>
+          <span>{message.text}</span>
         </div>
       )}
 
       {loading ? (
-        <div style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}>Loading profile...</div>
+        <div className="portal-card" style={{ padding: '2.5rem', textAlign: 'center', color: '#0b2545' }}>
+          Loading profile...
+        </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-          {/* Account & Verification Status Card */}
-          <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '1.25rem' }}>
-            <h2 style={{ fontSize: '1.05rem', margin: '0 0 0.85rem 0', color: '#0f172a' }}>Account Standing</h2>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.85rem', fontSize: '0.9rem' }}>
-              <div>
-                <div style={{ color: '#64748b', fontSize: '0.78rem' }}>Role</div>
-                <strong>{profile?.role}</strong>
+        <>
+          <section className="portal-card">
+            <div className="portal-card-header">
+              <h2 className="portal-card-title">Account Standing</h2>
+              <PortalStatusPill status={profile?.accountStatus || 'Active'} />
+            </div>
+
+            <div className="portal-kpi-grid" style={{ marginBottom: 0 }}>
+              <div className="portal-kpi-card">
+                <div className="portal-kpi-label">Role</div>
+                <div className="portal-kpi-value" style={{ fontSize: '1.1rem' }}>{profile?.role}</div>
               </div>
-              <div>
-                <div style={{ color: '#64748b', fontSize: '0.78rem' }}>Account Status</div>
-                <strong style={{ color: profile?.isActive ? '#16a34a' : '#dc2626' }}>
-                  {profile?.accountStatus || 'Active'}
-                </strong>
+              <div className="portal-kpi-card">
+                <div className="portal-kpi-label">Account Status</div>
+                <div className="portal-kpi-value" style={{ fontSize: '1.1rem' }}>{profile?.accountStatus || 'Active'}</div>
               </div>
               {profile?.role === 'Electrician' && (
                 <>
-                  <div>
-                    <div style={{ color: '#64748b', fontSize: '0.78rem' }}>Accreditation Status</div>
-                    <strong
-                      style={{
-                        color:
-                          profile?.verificationStatus === 'Approved'
-                            ? '#16a34a'
-                            : profile?.verificationStatus === 'Rejected' || profile?.verificationStatus === 'Revoked'
-                              ? '#dc2626'
-                              : '#d97706',
-                      }}
-                    >
-                      {profile?.verificationStatus || 'Pending'}
-                    </strong>
+                  <div className="portal-kpi-card">
+                    <div className="portal-kpi-label">Accreditation Status</div>
+                    <div style={{ marginTop: '0.25rem' }}>
+                      <PortalStatusPill status={profile?.verificationStatus || 'Pending'} />
+                    </div>
                   </div>
-                  <div>
-                    <div style={{ color: '#64748b', fontSize: '0.78rem' }}>NIC Number</div>
-                    <strong>{profile?.nicNumber || 'Not provided'}</strong>
+                  <div className="portal-kpi-card">
+                    <div className="portal-kpi-label">NIC Number</div>
+                    <div className="portal-kpi-value" style={{ fontSize: '1.05rem' }}>
+                      {profile?.nicNumber || 'Not provided'}
+                    </div>
                   </div>
                 </>
               )}
             </div>
 
             {profile?.suspensionReason && (
-              <div style={{ marginTop: '0.85rem', padding: '0.75rem', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '6px', color: '#991b1b', fontSize: '0.85rem' }}>
-                <strong>Account Notice:</strong> {profile.suspensionReason}
+              <div className="portal-banner portal-banner-alert" style={{ marginTop: '1rem' }}>
+                <span><strong>Account Notice:</strong> {profile.suspensionReason}</span>
               </div>
             )}
 
             {profile?.role === 'Electrician' && profile?.rejectionReason && (
-              <div style={{ marginTop: '0.85rem', padding: '0.75rem', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '6px', color: '#991b1b', fontSize: '0.85rem' }}>
-                <strong>Admin Review Feedback ({profile.verificationStatus}):</strong> {profile.rejectionReason}
+              <div className="portal-banner portal-banner-alert" style={{ marginTop: '1rem' }}>
+                <span><strong>Admin Review Feedback ({profile.verificationStatus}):</strong> {profile.rejectionReason}</span>
               </div>
             )}
 
             {profile?.role === 'Electrician' && profile?.technicalSkillRating && (
-              <div style={{ marginTop: '0.85rem', padding: '0.75rem', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '6px', fontSize: '0.85rem' }}>
-                <strong>Admin Assessed Technical Skill:</strong>{' '}
-                <span style={{ color: '#f59e0b' }}>{'★'.repeat(profile.technicalSkillRating)}{'☆'.repeat(5 - profile.technicalSkillRating)}</span>{' '}
-                (Level {profile.technicalSkillRating}/5)
-                {profile.technicalSkillAssessmentNote && (
-                  <div style={{ marginTop: '0.35rem', color: '#334155' }}>"{profile.technicalSkillAssessmentNote}"</div>
-                )}
+              <div className="portal-banner" style={{ marginTop: '1rem', background: '#F8FAFC' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <strong>Admin Assessed Technical Skill:</strong>
+                    <PortalStarRating rating={profile.technicalSkillRating} />
+                    <span>(Level {profile.technicalSkillRating}/5)</span>
+                  </div>
+                  {profile.technicalSkillAssessmentNote && (
+                    <span style={{ color: '#0b2545', fontSize: '0.82rem' }}>
+                      &ldquo;{profile.technicalSkillAssessmentNote}&rdquo;
+                    </span>
+                  )}
+                </div>
               </div>
             )}
-          </div>
+          </section>
 
-          {/* Profile Form */}
-          <form onSubmit={handleSave} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <h2 style={{ fontSize: '1.05rem', margin: 0, color: '#0f172a' }}>Personal Details</h2>
+          <form onSubmit={handleSave} className="portal-card">
+            <div className="portal-card-header">
+              <h2 className="portal-card-title">Personal Details</h2>
+            </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.3rem' }}>Full Name</label>
+            <div className="portal-grid-2">
+              <div className="portal-form-group">
+                <label className="portal-label">Full Name</label>
                 <input
+                  className="portal-input"
                   type="text"
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   required
-                  style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
                 />
               </div>
 
-              <div>
-                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.3rem' }}>Email Address</label>
+              <div className="portal-form-group">
+                <label className="portal-label">Email Address</label>
                 <input
+                  className="portal-input"
                   type="email"
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
                   required
-                  style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
                 />
               </div>
 
-              <div>
-                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.3rem' }}>Phone Number (+94)</label>
+              <div className="portal-form-group">
+                <label className="portal-label">Phone Number (+94)</label>
                 <input
+                  className="portal-input"
                   type="tel"
                   value={form.phone}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
                   placeholder="+94771234567"
                   required
-                  style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
                 />
               </div>
 
-              <div>
-                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.3rem' }}>District</label>
+              <div className="portal-form-group">
+                <label className="portal-label">District</label>
                 <select
+                  className="portal-select"
                   value={form.permanentDistrict}
                   onChange={(e) => setForm({ ...form, permanentDistrict: e.target.value })}
-                  style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
                 >
                   <option value="">Select District</option>
                   {DISTRICTS.map((d) => (
@@ -267,70 +261,64 @@ export default function UserProfile() {
               </div>
             </div>
 
-            <div>
-              <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.3rem' }}>Address</label>
+            <div className="portal-form-group">
+              <label className="portal-label">Address</label>
               <input
+                className="portal-input"
                 type="text"
                 value={form.address}
                 onChange={(e) => setForm({ ...form, address: e.target.value })}
                 placeholder="No. 45, High Level Road, Colombo"
-                style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
               />
             </div>
 
             {profile?.role === 'Electrician' && (
-              <div>
-                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.3rem' }}>Specialization</label>
+              <div className="portal-form-group">
+                <label className="portal-label">Specialization</label>
                 <input
+                  className="portal-input"
                   type="text"
                   value={form.specialization}
                   onChange={(e) => setForm({ ...form, specialization: e.target.value })}
-                  style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
                 />
               </div>
             )}
 
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button
-                type="submit"
-                disabled={saving}
-                className="primary-button"
-                style={{ padding: '0.65rem 1.35rem', borderRadius: '6px', cursor: 'pointer' }}
-              >
+              <button type="submit" disabled={saving} className="portal-btn portal-btn-primary">
                 {saving ? 'Saving Changes...' : 'Save Profile Changes'}
               </button>
             </div>
           </form>
 
           {profile?.role === 'Electrician' && profile?.verificationStatus !== 'Approved' && (
-            <form onSubmit={handleReuploadDocs} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-              <h2 style={{ fontSize: '1.05rem', margin: 0, color: '#0f172a' }}>Re-upload Verification Documents</h2>
-              <p style={{ margin: 0, fontSize: '0.84rem', color: '#64748b' }}>
-                If your application was rejected due to an unclear NIC or NVQ certificate, upload updated documents here to resubmit for Admin review (resets status to Pending).
+            <form onSubmit={handleReuploadDocs} className="portal-card">
+              <div className="portal-card-header">
+                <h2 className="portal-card-title">Re-upload Verification Documents</h2>
+              </div>
+              <p style={{ margin: '0 0 1rem 0', fontSize: '0.82rem', color: '#0b2545' }}>
+                If your application was rejected due to an unclear NIC or NVQ certificate, upload replacement documents here to resubmit for Admin verification.
               </p>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.25rem' }}>Updated NIC Document</label>
-                  <input type="file" accept=".jpg,.jpeg,.png,.pdf" onChange={(e) => setNicFile(e.target.files?.[0] || null)} />
+              <div className="portal-grid-2" style={{ marginBottom: '1rem' }}>
+                <div className="portal-form-group" style={{ marginBottom: 0 }}>
+                  <label className="portal-label">Updated NIC Document</label>
+                  <input className="portal-input" type="file" accept=".jpg,.jpeg,.png,.pdf" onChange={(e) => setNicFile(e.target.files?.[0] || null)} />
                 </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.25rem' }}>Updated NVQ Level 4 Certificate</label>
-                  <input type="file" accept=".jpg,.jpeg,.png,.pdf" onChange={(e) => setNvqFile(e.target.files?.[0] || null)} />
+                <div className="portal-form-group" style={{ marginBottom: 0 }}>
+                  <label className="portal-label">Updated NVQ Level 4 Certificate</label>
+                  <input className="portal-input" type="file" accept=".jpg,.jpeg,.png,.pdf" onChange={(e) => setNvqFile(e.target.files?.[0] || null)} />
                 </div>
               </div>
-              <div>
-                <button
-                  type="submit"
-                  disabled={uploadingDocs || (!nicFile && !nvqFile)}
-                  className="secondary-button"
-                  style={{ padding: '0.55rem 1.1rem', cursor: 'pointer' }}
-                >
-                  {uploadingDocs ? 'Uploading...' : 'Submit Updated Documents'}
-                </button>
-              </div>
+              <button
+                type="submit"
+                disabled={uploadingDocs || (!nicFile && !nvqFile)}
+                className="portal-btn portal-btn-secondary"
+              >
+                {uploadingDocs ? 'Uploading...' : 'Submit Updated Documents'}
+              </button>
             </form>
           )}
-        </div>
+        </>
       )}
     </div>
   );

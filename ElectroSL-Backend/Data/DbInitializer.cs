@@ -63,6 +63,30 @@ public static class DbInitializer
 
             await EnsureColumnAsync(connection, "Users", "Address", "varchar(300) NOT NULL DEFAULT ''", logger, ct);
             await EnsureColumnAsync(connection, "Users", "PermanentDistrict", "varchar(80) NULL", logger, ct);
+            await EnsureColumnAsync(connection, "Jobs", "StartedAt", "datetime(6) NULL", logger, ct);
+
+            using (var payoutReqCmd = connection.CreateCommand())
+            {
+                payoutReqCmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS `TechnicianPayoutRequests` (
+    `PayoutRequestId` int NOT NULL AUTO_INCREMENT,
+    `ElectricianProfileId` int NOT NULL,
+    `Amount` decimal(18,2) NOT NULL,
+    `BankName` varchar(100) NOT NULL,
+    `AccountNumberMasked` varchar(30) NOT NULL,
+    `Notes` varchar(500) NOT NULL,
+    `Status` varchar(30) NOT NULL DEFAULT 'Pending',
+    `SettledPayoutRecordId` int NULL,
+    `RequestedAtUtc` datetime(6) NOT NULL,
+    PRIMARY KEY (`PayoutRequestId`),
+    KEY `IX_TechnicianPayoutRequests_ElectricianProfileId` (`ElectricianProfileId`),
+    KEY `IX_TechnicianPayoutRequests_Status` (`Status`),
+    KEY `IX_TechnicianPayoutRequests_RequestedAtUtc` (`RequestedAtUtc`),
+    CONSTRAINT `FK_TechnicianPayoutRequests_ElectricianProfiles_ProfileId`
+        FOREIGN KEY (`ElectricianProfileId`) REFERENCES `ElectricianProfiles` (`ProfileId`) ON DELETE RESTRICT
+) CHARACTER SET=utf8mb4;";
+                await payoutReqCmd.ExecuteNonQueryAsync(ct);
+            }
         }
         catch (Exception ex)
         {

@@ -22,6 +22,7 @@ public class ElectroSLDbContext : DbContext
     public DbSet<Notification> Notifications { get; set; }
     public DbSet<WalletTransaction> WalletTransactions { get; set; }
     public DbSet<TechnicianPayoutRecord> TechnicianPayoutRecords { get; set; }
+    public DbSet<TechnicianPayoutRequest> TechnicianPayoutRequests { get; set; }
     public DbSet<JobAgreedLabourAudit> JobAgreedLabourAudits { get; set; }
     public DbSet<AdminAuditLog> AdminAuditLogs { get; set; }
 
@@ -439,6 +440,27 @@ public class ElectroSLDbContext : DbContext
             entity.HasIndex(a => a.ActionType);
             entity.HasIndex(a => new { a.EntityType, a.EntityId });
             entity.HasIndex(a => a.CreatedAtUtc);
+        });
+
+        // 15. TechnicianPayoutRequest Entity Configuration
+        modelBuilder.Entity<TechnicianPayoutRequest>(entity =>
+        {
+            entity.HasKey(pr => pr.PayoutRequestId);
+            entity.Property(pr => pr.Amount).HasPrecision(18, 2).IsRequired();
+            entity.Property(pr => pr.BankName).HasMaxLength(100).IsRequired();
+            entity.Property(pr => pr.AccountNumberMasked).HasMaxLength(30).IsRequired();
+            entity.Property(pr => pr.Notes).HasMaxLength(500);
+            entity.Property(pr => pr.Status).HasMaxLength(30).IsRequired().HasDefaultValue("Pending");
+            entity.Property(pr => pr.RequestedAtUtc).IsRequired();
+
+            entity.HasOne(pr => pr.ElectricianProfile)
+                  .WithMany()
+                  .HasForeignKey(pr => pr.ElectricianProfileId)
+                  .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(pr => pr.ElectricianProfileId);
+            entity.HasIndex(pr => pr.Status);
+            entity.HasIndex(pr => pr.RequestedAtUtc);
         });
     }
 }

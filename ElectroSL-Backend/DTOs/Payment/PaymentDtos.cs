@@ -10,7 +10,15 @@ public class CustomerPaymentRequestDto
     public int JobId { get; set; }
 
     [Required(ErrorMessage = "PaymentMethod is required.")]
-    public string PaymentMethod { get; set; } = "FullDigital";
+    public string PaymentMethod { get; set; } = "OnlineCard";
+
+    public string? CardholderName { get; set; }
+
+    public string? CardNumber { get; set; }
+
+    public string? CardExpiry { get; set; }
+
+    public string? CardCvv { get; set; }
 }
 
 public class CustomerPaymentResultDto
@@ -20,10 +28,13 @@ public class CustomerPaymentResultDto
     public int TransactionId { get; set; }
     public int JobId { get; set; }
     public string JobStatus { get; set; } = string.Empty;
+    public decimal LabourCharge { get; set; }
+    public decimal EquipmentTotal { get; set; }
     public decimal GrossJobValue { get; set; }
     public decimal PlatformCommission { get; set; }
     public decimal ElectricianEarnings { get; set; }
     public string PaymentMethod { get; set; } = string.Empty;
+    public string? CardLast4 { get; set; }
     public decimal CustomerPaidOnline { get; set; }
     public decimal CustomerDirectCash { get; set; }
     public decimal? UpdatedWalletBalance { get; set; }

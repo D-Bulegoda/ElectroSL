@@ -52,6 +52,8 @@ public class Job
     public string? DisputeResolutionNotes { get; set; }
 
     // Completion Tracking
+    public DateTime? StartedAt { get; set; }
+
     public DateTime? CompletedAt { get; set; }
 
     // Authoritative Agreed Labour Charge & Admin Audit Tracking

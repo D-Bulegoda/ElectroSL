@@ -39,7 +39,7 @@ export default function Login() {
       } else if (session.role === 'Electrician') {
         navigate('/electrician/dashboard', { replace: true });
       } else {
-        navigate('/customer/home', { replace: true });
+        navigate('/customer/dashboard', { replace: true });
       }
     } catch (err) {
       setError(err.message || 'Invalid email or password.');

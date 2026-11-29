@@ -1,12 +1,16 @@
 using System.Security.Claims;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using ElectroSL_Backend.Data;
 using ElectroSL_Backend.DTOs.Electrician;
 using ElectroSL_Backend.Models;
+using ElectroSL_Backend.Services;
 using ElectroSL_Backend.Services.Interfaces;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 
 namespace ElectroSL_Backend.Controllers;
 
@@ -17,11 +21,74 @@ public class ElectricianController : ControllerBase
 {
     private readonly ElectroSLDbContext _context;
     private readonly IDocumentStorageService _documentStorageService;
+    private readonly INotificationService _notificationService;
+    private readonly IConfiguration _configuration;
 
-    public ElectricianController(ElectroSLDbContext context, IDocumentStorageService documentStorageService)
+    public ElectricianController(
+        ElectroSLDbContext context,
+        IDocumentStorageService documentStorageService,
+        INotificationService notificationService,
+        IConfiguration configuration)
     {
         _context = context;
         _documentStorageService = documentStorageService;
+        _notificationService = notificationService;
+        _configuration = configuration;
+    }
+
+    [AllowAnonymous]
+    [HttpGet("available")]
+    public async Task<IActionResult> GetAvailableElectricians([FromQuery] double? lat, [FromQuery] double? lng)
+    {
+        var profiles = await _context.ElectricianProfiles
+            .AsNoTracking()
+            .Include(p => p.User)
+            .Where(p => p.VerificationStatus == "Approved"
+                && p.IsApprovedByAdmin
+                && p.IsOnline
+                && p.User != null
+                && p.User.IsActive
+                && p.User.AccountStatus == "Active")
+            .ToListAsync();
+
+        var techIds = profiles.Select(p => p.UserId).ToList();
+        var reviewsByTech = await _context.Reviews
+            .AsNoTracking()
+            .Where(r => techIds.Contains(r.ElectricianId))
+            .GroupBy(r => r.ElectricianId)
+            .Select(g => new
+            {
+                ElectricianId = g.Key,
+                Avg = Math.Round(g.Average(x => (double)x.Rating), 1),
+                Count = g.Count()
+            })
+            .ToDictionaryAsync(x => x.ElectricianId);
+
+        var items = profiles
+            .Select(p =>
+            {
+                reviewsByTech.TryGetValue(p.UserId, out var revStats);
+                return new
+                {
+                    profileId = p.ProfileId,
+                    userId = p.UserId,
+                    name = p.User.Name,
+                    phone = p.User.Phone,
+                    specialization = string.IsNullOrWhiteSpace(p.Specialization) ? "General Electrical Service" : p.Specialization,
+                    permanentDistrict = p.User.PermanentDistrict,
+                    technicalSkillRating = p.TechnicalSkillRating,
+                    averageCustomerRating = revStats?.Avg ?? 0.0,
+                    customerReviewsCount = revStats?.Count ?? 0,
+                    isOnline = p.IsOnline,
+                    currentLat = p.CurrentLat,
+                    currentLng = p.CurrentLng
+                };
+            })
+            .OrderByDescending(x => x.technicalSkillRating ?? 0)
+            .ThenByDescending(x => x.averageCustomerRating)
+            .ToList();
+
+        return Ok(items);
     }
 
     [HttpGet("{id}/status")]
@@ -85,10 +152,23 @@ public class ElectricianController : ControllerBase
             .CountAsync(j => j.ElectricianId == profile.UserId && j.Status == "Completed");
 
         var reviews = await _context.Reviews
+            .AsNoTracking()
+            .Include(r => r.Job)
             .Where(r => r.ElectricianId == profile.UserId)
+            .OrderByDescending(r => r.ReviewId)
             .ToListAsync();
 
         double averageCustomerRating = reviews.Any() ? Math.Round(reviews.Average(r => (double)r.Rating), 1) : 0.0;
+
+        var recentReviews = reviews.Take(10).Select(r => new
+        {
+            reviewId = r.ReviewId,
+            jobId = r.JobId,
+            jobType = r.Job?.JobType ?? "Electrical Service",
+            rating = r.Rating,
+            comment = r.Comment,
+            completedAt = r.Job?.CompletedAt ?? r.Job?.CreatedAt
+        }).ToList();
 
         return Ok(new
         {
@@ -112,7 +192,8 @@ public class ElectricianController : ControllerBase
             // Separate customer ratings
             averageCustomerRating = averageCustomerRating,
             customerReviewsCount = reviews.Count,
-            completedJobsCount = completedJobsCount
+            completedJobsCount = completedJobsCount,
+            recentReviews
         });
     }
 
@@ -313,6 +394,53 @@ public class ElectricianController : ControllerBase
             })
             .ToListAsync();
 
+        var payoutRecords = await _context.TechnicianPayoutRecords
+            .AsNoTracking()
+            .Where(pr => pr.ElectricianProfileId == profile.ProfileId)
+            .OrderByDescending(pr => pr.DisbursedAtUtc)
+            .Take(25)
+            .Select(pr => new
+            {
+                pr.PayoutId,
+                pr.Amount,
+                pr.BankName,
+                pr.AccountNumberMasked,
+                pr.BankTransferReference,
+                pr.DisbursedAtUtc,
+                pr.IsReversed,
+                pr.AdminNotes
+            })
+            .ToListAsync();
+
+        var payoutRequestsRaw = await _context.TechnicianPayoutRequests
+            .AsNoTracking()
+            .Where(req => req.ElectricianProfileId == profile.ProfileId)
+            .OrderByDescending(req => req.RequestedAtUtc)
+            .Take(25)
+            .ToListAsync();
+
+        var activePayoutRecords = payoutRecords.Where(pr => !pr.IsReversed).ToList();
+        var payoutRequests = payoutRequestsRaw.Select(req =>
+        {
+            var matchedRecord = activePayoutRecords.FirstOrDefault(pr =>
+                pr.PayoutId == req.SettledPayoutRecordId ||
+                (pr.DisbursedAtUtc >= req.RequestedAtUtc && Math.Abs(pr.Amount - req.Amount) < 0.01m));
+
+            return new
+            {
+                req.PayoutRequestId,
+                req.Amount,
+                req.BankName,
+                req.AccountNumberMasked,
+                req.Notes,
+                Status = matchedRecord != null ? "Disbursed" : req.Status,
+                SettledPayoutRecordId = matchedRecord?.PayoutId ?? req.SettledPayoutRecordId,
+                BankTransferReference = matchedRecord?.BankTransferReference,
+                req.RequestedAtUtc
+            };
+        }).ToList();
+
+        decimal minPayoutAmount = _configuration.GetValue<decimal>("FinancialSettings:MinPayoutAmount", 1000.00m);
         decimal availablePayoutBalance = profile.OutstandingCommissionDebt > 0
             ? 0m
             : Math.Max(0m, profile.AppWalletBalance);
@@ -325,15 +453,145 @@ public class ElectricianController : ControllerBase
             currentWalletBalance = profile.AppWalletBalance,
             outstandingCommissionDebt = profile.OutstandingCommissionDebt,
             availablePayoutBalance = availablePayoutBalance,
+            minPayoutAmount = minPayoutAmount,
             isPayoutLocked = profile.OutstandingCommissionDebt > 0,
-            transactions
+            isNegativeBalance = profile.AppWalletBalance < 0,
+            transactions,
+            payoutRecords,
+            payoutRequests
+        });
+    }
+
+    [Authorize(Roles = "Electrician")]
+    [HttpPost("{id}/payout-request")]
+    public async Task<IActionResult> RequestPayout(int id, [FromBody] ElectricianPayoutRequestDto dto)
+    {
+        if (dto == null)
+        {
+            return BadRequest(new { message = "Payout request payload is required." });
+        }
+
+        var tokenUserId = GetCurrentUserId();
+        var profile = await _context.ElectricianProfiles
+            .Include(p => p.User)
+            .FirstOrDefaultAsync(p => p.UserId == id || p.ProfileId == id);
+
+        if (profile == null)
+        {
+            return NotFound(new { message = $"Electrician profile not found for ID {id}." });
+        }
+
+        if (tokenUserId <= 0 || tokenUserId != profile.UserId)
+        {
+            return StatusCode(403, new { message = "You can only submit payout requests for your own wallet." });
+        }
+
+        if (profile.User == null || !profile.User.IsActive || profile.User.AccountStatus != "Active")
+        {
+            return BadRequest(new { message = "Your account must be active to request a payout." });
+        }
+
+        if (profile.OutstandingCommissionDebt > 0)
+        {
+            return BadRequest(new
+            {
+                message = $"Payouts locked under Zero-Debt Gate: You have LKR {profile.OutstandingCommissionDebt:N2} in outstanding cash commission debt. Settle via future digital jobs first."
+            });
+        }
+
+        decimal minPayoutAmount = _configuration.GetValue<decimal>("FinancialSettings:MinPayoutAmount", 1000.00m);
+        decimal availableBalance = Math.Max(0m, profile.AppWalletBalance);
+
+        if (dto.Amount < minPayoutAmount)
+        {
+            return BadRequest(new
+            {
+                message = $"Minimum payout request amount is LKR {minPayoutAmount:N2}."
+            });
+        }
+
+        if (dto.Amount > availableBalance)
+        {
+            return BadRequest(new
+            {
+                message = $"Requested amount (LKR {dto.Amount:N2}) exceeds your available withdrawable balance of LKR {availableBalance:N2}."
+            });
+        }
+
+        if (string.IsNullOrWhiteSpace(dto.BankName))
+        {
+            return BadRequest(new { message = "Bank name is required." });
+        }
+
+        string rawAccount = Regex.Replace(dto.AccountNumber ?? string.Empty, @"[\s-]+", string.Empty);
+        if (rawAccount.Length < 4)
+        {
+            return BadRequest(new { message = "Please provide a valid bank account reference (last 4+ digits)." });
+        }
+
+        string maskedAccount = $"****{rawAccount.Substring(rawAccount.Length - 4)}";
+
+        var payoutRequest = new TechnicianPayoutRequest
+        {
+            ElectricianProfileId = profile.ProfileId,
+            Amount = Math.Round(dto.Amount, 2, MidpointRounding.AwayFromZero),
+            BankName = dto.BankName.Trim(),
+            AccountNumberMasked = maskedAccount,
+            Notes = string.IsNullOrWhiteSpace(dto.Notes) ? "Electrician wallet payout request" : dto.Notes.Trim(),
+            Status = "Pending",
+            RequestedAtUtc = DateTime.UtcNow
+        };
+
+        _context.TechnicianPayoutRequests.Add(payoutRequest);
+        await _context.SaveChangesAsync();
+
+        try
+        {
+            var adminIds = await _context.Users
+                .AsNoTracking()
+                .Where(u => u.Role == "Admin" && u.IsActive && u.AccountStatus == "Active")
+                .Select(u => u.UserId)
+                .ToListAsync();
+
+            foreach (var adminId in adminIds)
+            {
+                await _notificationService.SendNotificationAsync(
+                    adminId,
+                    "New Payout Request",
+                    $"{profile.User.Name} (Profile #{profile.ProfileId}) requested LKR {payoutRequest.Amount:N2} payout to {payoutRequest.BankName} ({maskedAccount}). Record transfer in Finance -> Payout Management.",
+                    "PayoutRequest");
+            }
+        }
+        catch
+        {
+            // Do not fail submitted payout request if notification push fails
+        }
+
+        return StatusCode(201, new
+        {
+            message = $"Payout request #{payoutRequest.PayoutRequestId} for LKR {payoutRequest.Amount:N2} submitted to Administration ({payoutRequest.BankName} {maskedAccount}).",
+            payoutRequestId = payoutRequest.PayoutRequestId,
+            amount = payoutRequest.Amount,
+            bankName = payoutRequest.BankName,
+            accountNumberMasked = payoutRequest.AccountNumberMasked,
+            status = payoutRequest.Status,
+            requestedAtUtc = payoutRequest.RequestedAtUtc
         });
     }
 
     private int GetCurrentUserId()
     {
         var idClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
-            ?? User.FindFirst("sub")?.Value;
+            ?? User.FindFirst("sub")?.Value
+            ?? User.FindFirst("userId")?.Value;
         return int.TryParse(idClaim, out int userId) ? userId : 0;
     }
+}
+
+public class ElectricianPayoutRequestDto
+{
+    public decimal Amount { get; set; }
+    public string BankName { get; set; } = string.Empty;
+    public string AccountNumber { get; set; } = string.Empty;
+    public string? Notes { get; set; }
 }

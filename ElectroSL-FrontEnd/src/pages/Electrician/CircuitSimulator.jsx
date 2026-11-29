@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Stage, Layer, Rect, Circle, Line, Text, Group } from 'react-konva';
 import { useNavigate } from 'react-router-dom';
+import PortalPageHeader from '../../components/portal/PortalPageHeader';
 import { API_BASE_URL } from '../../services/api';
 import { getAuthSession } from '../../services/authService';
 import './CircuitSimulator.css';
@@ -764,18 +765,38 @@ export default function CircuitSimulator() {
 
   if (checkingVerification) {
     return (
-      <div className="sim-page">
-        <div className="sim-wrapper">Loading workbench...</div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <PortalPageHeader
+          backTo="/electrician/dashboard"
+          backLabel="Back"
+          title="Technical Skill Simulator"
+          status="Pending"
+          statusLabel="LOADING"
+          subtitle={`Electrician ID: #${electricianId} • Loading practical wiring assessment`}
+        />
+        <div className="sim-page">
+          <div className="sim-wrapper">Loading workbench...</div>
+        </div>
       </div>
     );
   }
 
   if (!isVerifiedProfile) {
     return (
-      <div className="sim-page">
-        <div className="sim-wrapper" style={{ textAlign: 'center', padding: '50px' }}>
-          <h2>🔒 Certificate & Profile Locked</h2>
-          <p>Please upload your electrician certificates before accessing the simulator.</p>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <PortalPageHeader
+          backTo="/electrician/dashboard"
+          backLabel="Back"
+          title="Technical Skill Simulator"
+          status="Pending"
+          statusLabel="LOCKED"
+          subtitle={`Electrician ID: #${electricianId} • Required credentials needed before launching assessment`}
+        />
+        <div className="sim-page">
+          <div className="sim-wrapper" style={{ textAlign: 'center', padding: '50px' }}>
+            <h2>🔒 Certificate & Profile Locked</h2>
+            <p>Please upload your electrician certificates before accessing the simulator.</p>
+          </div>
         </div>
       </div>
     );
@@ -787,44 +808,54 @@ export default function CircuitSimulator() {
     );
 
     return (
-      <div className="sim-page">
-        <div className="sim-wrapper" style={{ maxWidth: '680px', margin: '40px auto', textAlign: 'center' }}>
-          <h2>🏆 Practical Assessment Complete / ප්‍රායෝගික පරීක්ෂණය අවසන්</h2>
-          <div className="space-y-3 text-left my-6">
-            {taskResults.map((res, idx) => (
-              <div
-                key={idx}
-                className="p-4 bg-slate-800 rounded-lg flex justify-between items-center border border-slate-700"
-              >
-                <div>
-                  <strong>
-                    {idx + 1}. {res.titleEn}
-                  </strong>
-                  <div className="text-xs text-slate-400 mt-1">
-                    Time taken: {formatTimer(res.timeUsedSeconds)} {res.timedOut ? '(⏰ Timed Out)' : ''}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <PortalPageHeader
+          backTo="/electrician/dashboard"
+          backLabel="Back"
+          title="Technical Skill Simulator Results"
+          status={averageScore >= 75 ? 'Approved' : 'Pending'}
+          statusLabel={`SCORE ${averageScore}/100`}
+          subtitle={`Electrician ID: #${electricianId} • Practical assessment completed`}
+        />
+        <div className="sim-page">
+          <div className="sim-wrapper" style={{ maxWidth: '680px', margin: '40px auto', textAlign: 'center' }}>
+            <h2>🏆 Practical Assessment Complete / ප්‍රායෝගික පරීක්ෂණය අවසන්</h2>
+            <div className="space-y-3 text-left my-6">
+              {taskResults.map((res, idx) => (
+                <div
+                  key={idx}
+                  className="p-4 bg-slate-800 rounded-lg flex justify-between items-center border border-slate-700"
+                >
+                  <div>
+                    <strong>
+                      {idx + 1}. {res.titleEn}
+                    </strong>
+                    <div className="text-xs text-slate-400 mt-1">
+                      Time taken: {formatTimer(res.timeUsedSeconds)} {res.timedOut ? '(⏰ Timed Out)' : ''}
+                    </div>
                   </div>
+                  <span className={res.passed ? 'text-emerald-400 font-bold' : 'text-red-400 font-bold'}>
+                    {res.score}/100 ({res.passed ? 'PASS' : 'FAIL'})
+                  </span>
                 </div>
-                <span className={res.passed ? 'text-emerald-400 font-bold' : 'text-red-400 font-bold'}>
-                  {res.score}/100 ({res.passed ? 'PASS' : 'FAIL'})
-                </span>
-              </div>
-            ))}
-          </div>
-          {tabSwitchWarnings > 0 && (
-            <div className="p-3 bg-red-950/60 border border-red-500/40 rounded-lg text-red-300 text-sm mb-4">
-              ⚠️ Anti-Cheat Log: {tabSwitchWarnings} tab switch(es) detected during assessment.
+              ))}
             </div>
-          )}
-          <div className="p-5 bg-slate-900 rounded-xl border border-amber-500/40 mb-6">
-            <h3 className="text-2xl font-bold text-amber-400">Overall Score: {averageScore}/100</h3>
+            {tabSwitchWarnings > 0 && (
+              <div className="p-3 bg-red-950/60 border border-red-500/40 rounded-lg text-red-300 text-sm mb-4">
+                ⚠️ Anti-Cheat Log: {tabSwitchWarnings} tab switch(es) detected during assessment.
+              </div>
+            )}
+            <div className="p-5 bg-slate-900 rounded-xl border border-amber-500/40 mb-6">
+              <h3 className="text-2xl font-bold text-amber-400">Overall Score: {averageScore}/100</h3>
+            </div>
+            <button
+              className="btn-submit-score"
+              onClick={() => handleSubmitFinalScore(averageScore)}
+              disabled={isSubmitting}
+            >
+              {isSubmitting ? 'Saving Final Results...' : '✓ Save Final Score to Profile'}
+            </button>
           </div>
-          <button
-            className="btn-submit-score"
-            onClick={() => handleSubmitFinalScore(averageScore)}
-            disabled={isSubmitting}
-          >
-            {isSubmitting ? 'Saving Final Results...' : '✓ Save Final Score to Profile'}
-          </button>
         </div>
       </div>
     );
@@ -833,8 +864,17 @@ export default function CircuitSimulator() {
   const currentAmps = (wattage / 230).toFixed(1);
 
   return (
-    <div className="sim-page">
-      <div className="sim-wrapper">
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      <PortalPageHeader
+        backTo="/electrician/dashboard"
+        backLabel="Back"
+        title="Technical Skill Simulator"
+        status="InProgress"
+        statusLabel={`TASK ${currentTaskIndex + 1} OF ${taskQueue.length || 1}`}
+        subtitle={`Electrician ID: #${electricianId} • Interactive Sri Lankan Domestic & Industrial Wiring Workbench`}
+      />
+      <div className="sim-page">
+        <div className="sim-wrapper">
         {/* Header with Live Anti-Cheat Timer */}
         <div className="sim-header">
           <div className="sim-title-group">
@@ -1435,6 +1475,7 @@ export default function CircuitSimulator() {
           </div>
         )}
       </div>
+    </div>
     </div>
   );
 }
