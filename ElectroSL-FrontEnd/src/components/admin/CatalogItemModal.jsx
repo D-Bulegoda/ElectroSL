@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import Modal from '../common/Modal';
 
 const CatalogItemModal = ({ isOpen, onClose, onSave, item, isSubmitting }) => {
@@ -17,34 +17,39 @@ const CatalogItemModal = ({ isOpen, onClose, onSave, item, isSubmitting }) => {
   const [errors, setErrors] = useState({});
 
   useEffect(() => {
-    if (item) {
-      setFormData({
-        itemName: item.itemName || '',
-        category: item.category || '',
-        brandName: item.brandName || '',
-        specification: item.specification || '',
-        unit: item.unit || 'Unit',
-        description: item.description || '',
-        standardMarketPrice: item.standardMarketPrice !== undefined ? String(item.standardMarketPrice) : '',
-        priceVarianceThreshold: item.priceVarianceThreshold !== undefined ? String(item.priceVarianceThreshold) : '5.00',
-        isActive: item.isActive !== undefined ? item.isActive : true,
-        reason: ''
-      });
-    } else {
-      setFormData({
-        itemName: '',
-        category: '',
-        brandName: '',
-        specification: '',
-        unit: 'Unit',
-        description: '',
-        standardMarketPrice: '',
-        priceVarianceThreshold: '5.00',
-        isActive: true,
-        reason: ''
-      });
-    }
-    setErrors({});
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      if (item) {
+        setFormData({
+          itemName: item.itemName || '',
+          category: item.category || '',
+          brandName: item.brandName || '',
+          specification: item.specification || '',
+          unit: item.unit || 'Unit',
+          description: item.description || '',
+          standardMarketPrice: item.standardMarketPrice !== undefined ? String(item.standardMarketPrice) : '',
+          priceVarianceThreshold: item.priceVarianceThreshold !== undefined ? String(item.priceVarianceThreshold) : '5.00',
+          isActive: item.isActive !== undefined ? item.isActive : true,
+          reason: ''
+        });
+      } else {
+        setFormData({
+          itemName: '',
+          category: '',
+          brandName: '',
+          specification: '',
+          unit: 'Unit',
+          description: '',
+          standardMarketPrice: '',
+          priceVarianceThreshold: '5.00',
+          isActive: true,
+          reason: ''
+        });
+      }
+      setErrors({});
+    });
+    return () => { active = false; };
   }, [item, isOpen]);
 
   if (!isOpen) return null;

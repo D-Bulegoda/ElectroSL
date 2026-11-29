@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import adminService from '../../services/adminService';
 import CatalogItemModal from '../../components/admin/CatalogItemModal';
 import PriceHistoryModal from '../../components/admin/PriceHistoryModal';
@@ -29,7 +29,7 @@ const EquipmentPriceCatalog = () => {
   const [historyModalState, setHistoryModalState] = useState({ isOpen: false, item: null });
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const fetchItems = async () => {
+  const fetchItems = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
@@ -42,11 +42,15 @@ const EquipmentPriceCatalog = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedCategory, search, activeFilter]);
 
   useEffect(() => {
-    fetchItems();
-  }, [selectedCategory, activeFilter]);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) fetchItems();
+    });
+    return () => { active = false; };
+  }, [fetchItems]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -301,8 +305,8 @@ const EquipmentPriceCatalog = () => {
                         {item.itemName || `${item.brandName} ${item.specification}`}
                       </div>
                       <div style={{ color: '#64748b', fontSize: '0.75rem' }}>
-                        {item.brandName} &bull; {item.specification}
-                        {item.description ? ` &bull; ${item.description}` : ''}
+                        {item.brandName} • {item.specification}
+                        {item.description ? ` • ${item.description}` : ''}
                       </div>
                     </td>
                     <td>

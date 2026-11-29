@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import adminService from '../../services/adminService';
 import { formatCurrency, formatDateTime } from '../../utils/formattingHelpers';
@@ -7,8 +7,7 @@ import {
   BiMultiLineChart,
   ComparisonDeltaBadge,
   TopEquipmentBarWidget,
-  JobVelocitySummaryWidget,
-  PaymentMethodDonutChart
+  JobVelocitySummaryWidget
 } from '../../components/admin/AdminCharts';
 import {
   TrendingUpIcon,
@@ -16,13 +15,8 @@ import {
   BriefcaseIcon,
   UsersCheckIcon,
   TagIcon,
-  ActivityIcon,
   RefreshCwIcon,
-  AlertTriangleIcon,
-  CalendarIcon,
-  ArrowUpRightIcon,
-  ShieldAlertIcon,
-  ClockIcon
+  AlertTriangleIcon
 } from '../../components/admin/AdminIcons';
 
 const DATE_RANGE_OPTIONS = [
@@ -41,11 +35,10 @@ export default function AdminAnalytics() {
   const [activeTab, setActiveTab] = useState('financial');
 
   const [biData, setBiData] = useState(null);
-  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
 
-  const fetchBiData = async (range = dateRange, from = customFrom, to = customTo) => {
+  const fetchBiData = useCallback(async (range = dateRange, from = customFrom, to = customTo) => {
     try {
       setRefreshing(true);
       setError(null);
@@ -53,7 +46,6 @@ export default function AdminAnalytics() {
       if (range === 'custom' && from && to && new Date(from) > new Date(to)) {
         setError("Invalid date range: 'From' date cannot be later than 'To' date.");
         setRefreshing(false);
-        setLoading(false);
         return;
       }
 
@@ -63,16 +55,19 @@ export default function AdminAnalytics() {
       console.error('Failed to load advanced business intelligence:', err);
       setError('Unable to load authoritative intelligence dataset.');
     } finally {
-      setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, [dateRange, customFrom, customTo]);
 
   useEffect(() => {
-    if (dateRange !== 'custom') {
-      fetchBiData(dateRange);
-    }
-  }, [dateRange]);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active && dateRange !== 'custom') {
+        fetchBiData(dateRange);
+      }
+    });
+    return () => { active = false; };
+  }, [dateRange, fetchBiData]);
 
   const handleRangeChange = (newRange) => {
     setDateRange(newRange);

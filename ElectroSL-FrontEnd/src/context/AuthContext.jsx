@@ -1,52 +1,53 @@
-import React, { createContext, useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { AuthContext } from './contexts';
 
-export const AuthContext = createContext({
-  user: null,
-  token: null,
-  role: null,
-  isAuthenticated: false,
-  loading: true,
-  login: () => {},
-  logout: () => {},
-  setUser: () => {}
-});
+const readInitialAuthState = () => {
+  try {
+    const storedToken = localStorage.getItem('token') || localStorage.getItem('jwt');
+    const storedRole = localStorage.getItem('role');
+    const storedUser = localStorage.getItem('user');
+
+    if (storedToken) {
+      let parsedUser = null;
+      if (storedUser) {
+        parsedUser = JSON.parse(storedUser);
+      } else if (storedRole) {
+        parsedUser = { role: storedRole };
+      }
+      return { token: storedToken, role: storedRole, user: parsedUser };
+    }
+  } catch (e) {
+    console.error('Failed to restore auth session from localStorage:', e);
+  }
+  return { token: null, role: null, user: null };
+};
 
 export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(null);
-  const [token, setToken] = useState(null);
-  const [role, setRole] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [initial] = useState(readInitialAuthState);
+  const [user, setUser] = useState(initial.user);
+  const [token, setToken] = useState(initial.token);
+  const [role, setRole] = useState(initial.role);
+  const loading = false;
 
-  // Restore session from localStorage on initial render
+  const logout = useCallback(() => {
+    localStorage.removeItem('token');
+    localStorage.removeItem('jwt');
+    localStorage.removeItem('role');
+    localStorage.removeItem('user');
+
+    setToken(null);
+    setRole(null);
+    setUser(null);
+  }, []);
+
   useEffect(() => {
-    try {
-      const storedToken = localStorage.getItem('token') || localStorage.getItem('jwt');
-      const storedRole = localStorage.getItem('role');
-      const storedUser = localStorage.getItem('user');
-
-      if (storedToken) {
-        setToken(storedToken);
-        setRole(storedRole);
-        if (storedUser) {
-          setUser(JSON.parse(storedUser));
-        } else if (storedRole) {
-          setUser({ role: storedRole });
-        }
-      }
-    } catch (e) {
-      console.error('Failed to restore auth session from localStorage:', e);
-    } finally {
-      setLoading(false);
-    }
-
-    // Auto logout on 401 event
     const handleUnauthorized = () => {
       logout();
     };
 
     window.addEventListener('electrosl:unauthorized', handleUnauthorized);
     return () => window.removeEventListener('electrosl:unauthorized', handleUnauthorized);
-  }, []);
+  }, [logout]);
 
   const login = (authToken, userData) => {
     const userRole = userData?.role || 'Customer';
@@ -60,17 +61,6 @@ export const AuthProvider = ({ children }) => {
     setUser(userData);
   };
 
-  const logout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('jwt');
-    localStorage.removeItem('role');
-    localStorage.removeItem('user');
-
-    setToken(null);
-    setRole(null);
-    setUser(null);
-  };
-
   const value = {
     user,
     token,
@@ -79,7 +69,7 @@ export const AuthProvider = ({ children }) => {
     loading,
     login,
     logout,
-    setUser
+    setUser,
   };
 
   return (

@@ -8,6 +8,8 @@ public class UserSummaryDto
     public string Name { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
     public string Phone { get; set; } = string.Empty;
+    public string Address { get; set; } = string.Empty;
+    public string? PermanentDistrict { get; set; }
     public string Role { get; set; } = string.Empty; // Customer, Electrician, Admin
     public bool IsActive { get; set; }
     public string AccountStatus { get; set; } = "Active"; // Active, Inactive, Suspended

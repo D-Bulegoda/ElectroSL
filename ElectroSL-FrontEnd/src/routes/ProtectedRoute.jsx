@@ -1,6 +1,6 @@
-import React, { useContext } from 'react';
+import { useContext } from 'react';
 import { Navigate, Outlet } from 'react-router-dom';
-import { AuthContext } from '../context/AuthContext';
+import { AuthContext } from '../context/contexts';
 
 const ProtectedRoute = ({ allowedRole }) => {
   const { user, isAuthenticated, loading, role } = useContext(AuthContext);

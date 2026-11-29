@@ -1,13 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import adminService from '../../services/adminService';
 import StatusBadge from '../../components/admin/StatusBadge';
-import { formatDateTime } from '../../utils/formattingHelpers';
 import {
   SearchIcon,
   RefreshCwIcon,
-  CheckIcon,
-  EyeIcon
+  CheckIcon
 } from '../../components/admin/AdminIcons';
 
 const ApprovedElectricians = ({ onSelectApplication }) => {
@@ -32,7 +30,11 @@ const ApprovedElectricians = ({ onSelectApplication }) => {
   };
 
   useEffect(() => {
-    fetchApproved();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) fetchApproved();
+    });
+    return () => { active = false; };
   }, []);
 
   const filtered = technicians.filter((tech) => {

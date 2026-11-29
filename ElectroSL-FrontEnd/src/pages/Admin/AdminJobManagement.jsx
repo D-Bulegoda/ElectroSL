@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import adminService from '../../services/adminService';
 import StatusBadge from '../../components/admin/StatusBadge';
 import JobDetailModal from '../../components/admin/JobDetailModal';
@@ -9,10 +9,7 @@ import {
   RefreshCwIcon,
   EyeIcon,
   AlertTriangleIcon,
-  CheckIcon,
-  ShieldAlertIcon,
-  ClockIcon,
-  MapPinIcon
+  CheckIcon
 } from '../../components/admin/AdminIcons';
 
 export default function AdminJobManagement() {
@@ -24,7 +21,7 @@ export default function AdminJobManagement() {
   const [jobs, setJobs] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize] = useState(10);
   const [totalPages, setTotalPages] = useState(1);
   const [tableLoading, setTableLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -40,7 +37,7 @@ export default function AdminJobManagement() {
   // Modal State
   const [selectedJobId, setSelectedJobId] = useState(null);
   const [selectedJobDetail, setSelectedJobDetail] = useState(null);
-  const [detailLoading, setDetailLoading] = useState(false);
+  const [, setDetailLoading] = useState(false);
 
   // 1. Load Operational Summary
   const loadSummary = useCallback(async () => {
@@ -82,11 +79,19 @@ export default function AdminJobManagement() {
   }, [statusFilter, jobTypeFilter, emergencyFilter, searchQuery, page, pageSize]);
 
   useEffect(() => {
-    loadSummary();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) loadSummary();
+    });
+    return () => { active = false; };
   }, [loadSummary]);
 
   useEffect(() => {
-    loadJobs();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) loadJobs();
+    });
+    return () => { active = false; };
   }, [loadJobs]);
 
   // Handle Search Submit

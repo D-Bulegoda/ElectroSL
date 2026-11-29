@@ -1,15 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import adminService from '../../services/adminService';
 import UserDetailModal from '../../components/admin/UserDetailModal';
 import SuspensionModal from '../../components/admin/SuspensionModal';
 import { formatDateTime } from '../../utils/formattingHelpers';
 import {
-  UsersCheckIcon,
   SearchIcon,
   RefreshCwIcon,
   EyeIcon,
-  ShieldAlertIcon,
-  CheckIcon,
   XIcon
 } from '../../components/admin/AdminIcons';
 
@@ -17,7 +14,7 @@ export default function UserManagement() {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState(null);
+  const [, setError] = useState(null);
   const [feedback, setFeedback] = useState(null);
 
   // Filters
@@ -30,7 +27,7 @@ export default function UserManagement() {
   const [suspensionUser, setSuspensionUser] = useState(null);
   const [modalSubmitting, setModalSubmitting] = useState(false);
 
-  const loadUsers = async () => {
+  const loadUsers = useCallback(async () => {
     try {
       setRefreshing(true);
       setError(null);
@@ -43,11 +40,15 @@ export default function UserManagement() {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, [selectedRole, searchQuery, selectedStatus]);
 
   useEffect(() => {
-    loadUsers();
-  }, [selectedRole, selectedStatus]);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) loadUsers();
+    });
+    return () => { active = false; };
+  }, [loadUsers]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -381,7 +382,7 @@ export default function UserManagement() {
                       <td style={{ padding: '0.75rem 1rem' }}>
                         <div style={{ fontWeight: 600, color: '#0f172a' }}>{u.name}</div>
                         <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{u.email}</div>
-                        <div style={{ fontSize: '0.6875rem', color: '#94a3b8' }}>{u.phoneNumber || 'No phone'}</div>
+                        <div style={{ fontSize: '0.6875rem', color: '#94a3b8' }}>{u.phone || u.phoneNumber || 'No phone'}</div>
                       </td>
 
                       {/* Role */}

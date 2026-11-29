@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import adminService from '../../services/adminService';
 import ClaimReviewModal from '../../components/admin/ClaimReviewModal';
 import DocumentViewer from '../../components/admin/DocumentViewer';
@@ -9,8 +9,6 @@ import {
   CheckIcon,
   XIcon,
   EyeIcon,
-  FileTextIcon,
-  ShieldAlertIcon,
   AlertTriangleIcon
 } from '../../components/admin/AdminIcons';
 
@@ -30,7 +28,7 @@ const FlaggedEquipmentClaims = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [viewerState, setViewerState] = useState({ isOpen: false, url: null, title: '' });
 
-  const fetchClaims = async () => {
+  const fetchClaims = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
@@ -42,11 +40,15 @@ const FlaggedEquipmentClaims = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [statusFilter, search, selectedCategory]);
 
   useEffect(() => {
-    fetchClaims();
-  }, [statusFilter, selectedCategory]);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) fetchClaims();
+    });
+    return () => { active = false; };
+  }, [fetchClaims]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -90,8 +92,6 @@ const FlaggedEquipmentClaims = () => {
 
   // Derive categories for filter dropdown
   const categories = Array.from(new Set(claims.map((c) => c.category).filter(Boolean)));
-
-  const flaggedCount = claims.filter((c) => c.status === 'FlaggedForReview').length;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', maxWidth: '1280px' }}>

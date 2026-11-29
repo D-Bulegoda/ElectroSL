@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { loginUser } from '../../services/authService';
 import './CustomerAuth.css';
@@ -22,9 +22,16 @@ export default function Login() {
       // loginUser saves the session and automatically syncs live GPS coordinates for Electricians
       const session = await loginUser({ email: email.trim(), password });
 
-      if (redirectParam && session.role === 'Customer') {
-        navigate(redirectParam, { replace: true });
-        return;
+      if (redirectParam) {
+        const isCustomerRedirect = redirectParam.startsWith('/customer') || redirectParam === '/profile';
+        const isElectricianRedirect = redirectParam.startsWith('/electrician') || redirectParam === '/profile';
+        if (
+          (session.role === 'Customer' && isCustomerRedirect) ||
+          (session.role === 'Electrician' && isElectricianRedirect)
+        ) {
+          navigate(redirectParam, { replace: true });
+          return;
+        }
       }
 
       if (session.role === 'Admin') {

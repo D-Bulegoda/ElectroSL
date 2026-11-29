@@ -92,42 +92,13 @@ public class DocumentStorageService : IDocumentStorageService
 
     public (Stream Stream, string ContentType, string FileName)? GetDocumentStream(string storageKey)
     {
-        if (string.IsNullOrWhiteSpace(storageKey))
+        var fullPath = ResolveExistingDocumentPath(storageKey);
+        if (fullPath == null)
         {
             return null;
         }
 
-        // Sanitize: extract just the file name to prevent directory traversal
-        var fileName = Path.GetFileName(storageKey.Trim());
-        if (string.IsNullOrWhiteSpace(fileName))
-        {
-            return null;
-        }
-
-        var fullPath = Path.GetFullPath(Path.Combine(_storageDirectory, fileName));
-
-        // Strict traversal verification
-        if (!fullPath.StartsWith(_storageDirectory, StringComparison.OrdinalIgnoreCase))
-        {
-            return null;
-        }
-
-        // Primary: check secure directory outside wwwroot
-        if (!File.Exists(fullPath))
-        {
-            // Backward-compatibility check: check wwwroot/uploads if legacy files exist
-            var webRoot = _environment.WebRootPath ?? Path.Combine(_environment.ContentRootPath, "wwwroot");
-            var legacyPath = Path.GetFullPath(Path.Combine(webRoot, storageKey.TrimStart('/', '\\')));
-            if (legacyPath.StartsWith(webRoot, StringComparison.OrdinalIgnoreCase) && File.Exists(legacyPath))
-            {
-                fullPath = legacyPath;
-            }
-            else
-            {
-                return null;
-            }
-        }
-
+        var fileName = Path.GetFileName(fullPath);
         var ext = Path.GetExtension(fullPath).ToLowerInvariant();
         var contentType = ext switch
         {
@@ -143,21 +114,7 @@ public class DocumentStorageService : IDocumentStorageService
 
     public bool DocumentExists(string storageKey)
     {
-        if (string.IsNullOrWhiteSpace(storageKey)) return false;
-
-        var fileName = Path.GetFileName(storageKey.Trim());
-        if (string.IsNullOrWhiteSpace(fileName)) return false;
-
-        var fullPath = Path.GetFullPath(Path.Combine(_storageDirectory, fileName));
-        if (fullPath.StartsWith(_storageDirectory, StringComparison.OrdinalIgnoreCase) && File.Exists(fullPath))
-        {
-            return true;
-        }
-
-        // Fallback legacy check
-        var webRoot = _environment.WebRootPath ?? Path.Combine(_environment.ContentRootPath, "wwwroot");
-        var legacyPath = Path.GetFullPath(Path.Combine(webRoot, storageKey.TrimStart('/', '\\')));
-        return legacyPath.StartsWith(webRoot, StringComparison.OrdinalIgnoreCase) && File.Exists(legacyPath);
+        return ResolveExistingDocumentPath(storageKey) != null;
     }
 
     public void DeleteDocument(string storageKey)
@@ -166,10 +123,88 @@ public class DocumentStorageService : IDocumentStorageService
 
         var fileName = Path.GetFileName(storageKey.Trim());
         var fullPath = Path.GetFullPath(Path.Combine(_storageDirectory, fileName));
-        if (fullPath.StartsWith(_storageDirectory, StringComparison.OrdinalIgnoreCase) && File.Exists(fullPath))
+        if (IsInsideDirectory(fullPath, _storageDirectory) && File.Exists(fullPath))
         {
             File.Delete(fullPath);
+            return;
         }
+
+        var resolvedPath = ResolveExistingDocumentPath(storageKey);
+        var privateStorageRoot = Path.GetFullPath(Path.Combine(_environment.ContentRootPath, "PrivateStorage"));
+        if (resolvedPath != null && IsInsideDirectory(resolvedPath, privateStorageRoot) && File.Exists(resolvedPath))
+        {
+            File.Delete(resolvedPath);
+        }
+    }
+
+    /// <summary>
+    /// Resolves a physical document across Storage/VerificationDocuments, PrivateStorage subfolders, and legacy wwwroot paths.
+    /// </summary>
+    private string? ResolveExistingDocumentPath(string storageKey)
+    {
+        if (string.IsNullOrWhiteSpace(storageKey))
+        {
+            return null;
+        }
+
+        var normalized = storageKey.Trim().Replace('\\', '/').TrimStart('/');
+        if (normalized.Contains("..", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var fileName = Path.GetFileName(normalized);
+        if (string.IsNullOrWhiteSpace(fileName))
+        {
+            return null;
+        }
+
+        // 1. Primary secure storage directory (Storage/VerificationDocuments)
+        var primaryPath = Path.GetFullPath(Path.Combine(_storageDirectory, fileName));
+        if (IsInsideDirectory(primaryPath, _storageDirectory) && File.Exists(primaryPath))
+        {
+            return primaryPath;
+        }
+
+        // 2. PrivateStorage paths (supports "PrivateStorage/...", "documents/...", "Qualifications/...", or bare filenames)
+        var privateRoot = Path.GetFullPath(Path.Combine(_environment.ContentRootPath, "PrivateStorage"));
+        var privateRelative = normalized.StartsWith("PrivateStorage/", StringComparison.OrdinalIgnoreCase)
+            ? normalized.Substring("PrivateStorage/".Length)
+            : normalized;
+
+        var privateCandidates = new List<string>
+        {
+            Path.GetFullPath(Path.Combine(privateRoot, privateRelative)),
+            Path.GetFullPath(Path.Combine(privateRoot, "documents", fileName)),
+            Path.GetFullPath(Path.Combine(privateRoot, "Qualifications", fileName)),
+            Path.GetFullPath(Path.Combine(privateRoot, "receipts", fileName)),
+            Path.GetFullPath(Path.Combine(privateRoot, fileName))
+        };
+
+        foreach (var candidate in privateCandidates)
+        {
+            if (IsInsideDirectory(candidate, privateRoot) && File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        // 3. Backward-compatibility check: wwwroot/uploads if legacy files exist
+        var webRoot = _environment.WebRootPath ?? Path.Combine(_environment.ContentRootPath, "wwwroot");
+        var legacyPath = Path.GetFullPath(Path.Combine(webRoot, normalized));
+        if (IsInsideDirectory(legacyPath, webRoot) && File.Exists(legacyPath))
+        {
+            return legacyPath;
+        }
+
+        return null;
+    }
+
+    private static bool IsInsideDirectory(string candidatePath, string baseDirectory)
+    {
+        var normalizedBase = baseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+        return candidatePath.StartsWith(normalizedBase, StringComparison.OrdinalIgnoreCase);
     }
 
     private static async Task ValidateFileSignatureAsync(IFormFile file, string extension)

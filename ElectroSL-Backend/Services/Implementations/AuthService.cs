@@ -45,11 +45,18 @@ public async Task<RegistrationResultDto?> RegisterUserAsync(RegisterDto dto)
         ? "Customer"
         : dto.Role.Trim();
 
+    string address = (dto.Address ?? dto.PermanentAddress ?? string.Empty).Trim();
+    string? district = string.IsNullOrWhiteSpace(dto.PermanentDistrict)
+        ? null
+        : dto.PermanentDistrict.Trim();
+
     var user = new User
     {
         Name = dto.Name.Trim(),
         Email = email,
-        Phone = dto.Phone?.Trim() ?? string.Empty,
+        Phone = PhoneNumberHelper.NormalizeOrOriginal(dto.Phone),
+        Address = address,
+        PermanentDistrict = district,
         Role = role,
         PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password),
         CreatedAt = DateTime.UtcNow
@@ -94,6 +101,11 @@ public async Task<RegistrationResultDto?> RegisterUserAsync(RegisterDto dto)
                 $"Your account is {user.AccountStatus.ToLowerInvariant()}.");
         }
 
+        return CreateAuthResponse(user);
+    }
+
+    public AuthResponseDto CreateAuthResponse(User user)
+    {
         var jwtSettings = _configuration.GetSection("JwtSettings");
 
         string secretKey = jwtSettings["SecretKey"]
@@ -129,7 +141,10 @@ public async Task<RegistrationResultDto?> RegisterUserAsync(RegisterDto dto)
             UserId = user.UserId,
             Name = user.Name,
             Email = user.Email,
-            Role = user.Role
+            Role = user.Role,
+            Phone = user.Phone,
+            Address = user.Address,
+            PermanentDistrict = user.PermanentDistrict
         };
     }
 

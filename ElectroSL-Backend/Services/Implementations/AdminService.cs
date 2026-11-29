@@ -31,7 +31,7 @@ public class AdminService : IAdminService
     {
         var query = _context.ElectricianProfiles.AsQueryable();
 
-        if (!string.IsNullOrWhiteSpace(status))
+        if (!string.IsNullOrWhiteSpace(status) && !status.Equals("all", StringComparison.OrdinalIgnoreCase))
         {
             query = query.Where(p => p.VerificationStatus.ToLower() == status.ToLower());
         }
@@ -56,11 +56,16 @@ public class AdminService : IAdminService
             UserId = x.user.UserId,
             Name = x.user.Name,
             Email = x.user.Email,
+            Phone = x.user.Phone ?? string.Empty,
+            NicNumber = x.profile.NicNumber ?? string.Empty,
             Specialization = x.profile.Specialization ?? string.Empty,
             VerificationStatus = x.profile.VerificationStatus,
             NvqCertificateUrl = x.profile.NvqCertificateUrl ?? string.Empty,
             NicDocumentUrl = x.profile.NicDocumentUrl ?? string.Empty,
+            HasNvqCertificate = !string.IsNullOrWhiteSpace(x.profile.NvqCertificateUrl) && _documentStorage.DocumentExists(x.profile.NvqCertificateUrl),
+            HasNicDocument = !string.IsNullOrWhiteSpace(x.profile.NicDocumentUrl) && _documentStorage.DocumentExists(x.profile.NicDocumentUrl),
             SimulatorPassed = x.LatestSimulatorResult != null && x.LatestSimulatorResult.IsPassed,
+            SimulatorScore = x.LatestSimulatorResult != null ? x.LatestSimulatorResult.TotalScore : 0,
             TechnicalSkillRating = x.profile.TechnicalSkillRating,
             CreatedAt = x.user.CreatedAt
         }).ToList();
@@ -109,6 +114,10 @@ public class AdminService : IAdminService
             UserId = user.UserId,
             Name = user.Name,
             Email = user.Email,
+            Phone = user.Phone,
+            Address = user.Address,
+            AccountStatus = user.AccountStatus,
+            UserIsActive = user.IsActive,
             Specialization = profile.Specialization,
             VerificationStatus = profile.VerificationStatus,
             NicNumber = profile.NicNumber,
@@ -240,6 +249,20 @@ public class AdminService : IAdminService
             return ReviewActionResult.Invalid("Cannot approve: The technician has not passed the circuit simulator assessment. To authorize this technician regardless, an administrator must provide a mandatory override explanation.");
         }
 
+        var linkedUser = await _context.Users.FirstOrDefaultAsync(u => u.UserId == profile.UserId);
+        if (linkedUser != null && linkedUser.AccountStatus == "Suspended")
+        {
+            return ReviewActionResult.Conflict("Cannot approve: Linked user account is currently suspended. Restore the user account first.", profile.VerificationStatus);
+        }
+
+        if (linkedUser != null && (!linkedUser.IsActive || linkedUser.AccountStatus != "Active"))
+        {
+            linkedUser.IsActive = true;
+            linkedUser.AccountStatus = "Active";
+            linkedUser.DeactivatedAt = null;
+            linkedUser.ConcurrencyVersion++;
+        }
+
         var previousStatus = profile.VerificationStatus;
         profile.VerificationStatus = "Approved";
         profile.IsApprovedByAdmin = true;
@@ -322,6 +345,20 @@ public class AdminService : IAdminService
         if (!hasNvq || !hasNic)
         {
             return ReviewActionResult.Invalid("Cannot override: Both valid physical NIC and NVQ Level 4 documents must be uploaded and stored.");
+        }
+
+        var linkedUser = await _context.Users.FirstOrDefaultAsync(u => u.UserId == profile.UserId);
+        if (linkedUser != null && linkedUser.AccountStatus == "Suspended")
+        {
+            return ReviewActionResult.Conflict("Cannot override: Linked user account is currently suspended. Restore the user account first.", profile.VerificationStatus);
+        }
+
+        if (linkedUser != null && (!linkedUser.IsActive || linkedUser.AccountStatus != "Active"))
+        {
+            linkedUser.IsActive = true;
+            linkedUser.AccountStatus = "Active";
+            linkedUser.DeactivatedAt = null;
+            linkedUser.ConcurrencyVersion++;
         }
 
         var previousStatus = profile.VerificationStatus;
@@ -451,6 +488,7 @@ public class AdminService : IAdminService
         var previousStatus = profile.VerificationStatus;
         profile.VerificationStatus = "Rejected";
         profile.IsApprovedByAdmin = false;
+        profile.IsOnline = false;
         profile.RejectionReason = reason.Trim();
         profile.ReviewedByAdminId = adminUserId;
         profile.ReviewedAt = DateTime.UtcNow;
@@ -961,7 +999,8 @@ public class AdminService : IAdminService
         var pendingApprovals = await _context.ElectricianProfiles.CountAsync(p => p.VerificationStatus == "Pending");
         var approvedCount = await _context.ElectricianProfiles.CountAsync(p => p.VerificationStatus == "Approved");
         var rejectedCount = await _context.ElectricianProfiles.CountAsync(p => p.VerificationStatus == "Rejected");
-        var activeJobs = await _context.Jobs.CountAsync(j => j.Status == "InProgress" || j.Status == "Pending");
+        var activeJobs = await _context.Jobs.CountAsync(j =>
+            j.Status == "InProgress" || j.Status == "Assigned" || j.Status == "Accepted" || j.Status == "Pending" || j.Status == "Open");
         var totalCommission = await _context.PaymentTransactions.SumAsync(t => (decimal?)t.PlatformCommission) ?? 0m;
         var totalCustomers = await _context.Users.CountAsync(u => u.Role == "Customer");
         var totalActive = await _context.Users.CountAsync(u => u.IsActive && u.AccountStatus == "Active");
@@ -1100,9 +1139,9 @@ public class AdminService : IAdminService
 
         var jobStatuses = new JobStatusDistributionDto
         {
-            Pending = allJobs.Count(j => j.Status == "Pending"),
-            Assigned = allJobs.Count(j => j.Status == "Assigned"),
-            InProgress = allJobs.Count(j => j.Status == "InProgress"),
+            Pending = allJobs.Count(j => IsPendingStatus(j.Status)),
+            Assigned = allJobs.Count(j => IsAssignedStatus(j.Status)),
+            InProgress = allJobs.Count(j => IsInProgressStatus(j.Status)),
             Completed = allJobs.Count(j => j.Status == "Completed"),
             Cancelled = allJobs.Count(j => j.Status == "Cancelled"),
             Disputed = allJobs.Count(j => j.Status == "Disputed"),
@@ -1151,7 +1190,7 @@ public class AdminService : IAdminService
 
         // 6. Operational Metrics
         int totalCustomers = await _context.Users.CountAsync(u => u.Role == "Customer");
-        int activeJobs = allJobs.Count(j => j.Status == "Pending" || j.Status == "Assigned" || j.Status == "InProgress");
+        int activeJobs = allJobs.Count(j => IsPendingStatus(j.Status) || IsAssignedStatus(j.Status) || IsInProgressStatus(j.Status));
         int unassignedJobs = allJobs.Count(j => j.ElectricianId == null && j.Status != "Completed" && j.Status != "Cancelled");
         int disputedJobs = allJobs.Count(j => j.Status == "Disputed");
         int emergencyJobs = allJobs.Count(j => j.IsEmergency && j.Status != "Completed" && j.Status != "Cancelled");
@@ -1185,7 +1224,7 @@ public class AdminService : IAdminService
         }
 
         var twentyFourHoursAgo = now.AddHours(-24);
-        int stuckAssigned = allJobs.Count(j => j.Status == "Assigned" &&
+        int stuckAssigned = allJobs.Count(j => IsAssignedStatus(j.Status) &&
             ((j.AssignedAt.HasValue && j.AssignedAt.Value < twentyFourHoursAgo) || (!j.AssignedAt.HasValue && j.CreatedAt < twentyFourHoursAgo)));
         if (stuckAssigned > 0)
         {
@@ -1484,9 +1523,9 @@ public class AdminService : IAdminService
         int totalCreated = currentJobs.Count;
         int priorCreated = priorJobs.Count;
 
-        int pendingJobs = currentJobs.Count(j => j.Status == "Pending");
-        int assignedJobs = currentJobs.Count(j => j.Status == "Assigned");
-        int inProgressJobs = currentJobs.Count(j => j.Status == "InProgress");
+        int pendingJobs = currentJobs.Count(j => IsPendingStatus(j.Status));
+        int assignedJobs = currentJobs.Count(j => IsAssignedStatus(j.Status));
+        int inProgressJobs = currentJobs.Count(j => IsInProgressStatus(j.Status));
         int completedJobs = currentJobs.Count(j => j.Status == "Completed");
         int cancelledJobs = currentJobs.Count(j => j.Status == "Cancelled");
         int disputedJobs = currentJobs.Count(j => j.Status == "Disputed");
@@ -2030,6 +2069,8 @@ public class AdminService : IAdminService
                 Name = u.Name,
                 Email = u.Email,
                 Phone = u.Phone,
+                Address = u.Address,
+                PermanentDistrict = u.PermanentDistrict,
                 Role = u.Role,
                 IsActive = u.IsActive,
                 AccountStatus = u.AccountStatus,
@@ -2066,6 +2107,8 @@ public class AdminService : IAdminService
             Name = user.Name,
             Email = user.Email,
             Phone = user.Phone,
+            Address = user.Address,
+            PermanentDistrict = user.PermanentDistrict,
             Role = user.Role,
             IsActive = user.IsActive,
             AccountStatus = user.AccountStatus,
@@ -2093,7 +2136,7 @@ public class AdminService : IAdminService
                 .ToListAsync();
 
             dto.TotalCustomerJobs = customerJobs.Count;
-            dto.ActiveCustomerJobs = customerJobs.Count(j => j.Status == "InProgress" || j.Status == "Assigned" || j.Status == "Pending");
+            dto.ActiveCustomerJobs = customerJobs.Count(j => IsInProgressStatus(j.Status) || IsAssignedStatus(j.Status) || IsPendingStatus(j.Status));
             dto.CompletedCustomerJobs = customerJobs.Count(j => j.Status == "Completed");
 
             var jobIds = customerJobs.Select(j => j.JobId).ToList();
@@ -2394,6 +2437,8 @@ public class AdminService : IAdminService
             Name = user.Name,
             Email = user.Email,
             Phone = user.Phone,
+            Address = user.Address,
+            PermanentDistrict = user.PermanentDistrict,
             Role = user.Role,
             IsActive = user.IsActive,
             AccountStatus = user.AccountStatus,
@@ -2444,7 +2489,22 @@ public class AdminService : IAdminService
         if (!string.IsNullOrWhiteSpace(status))
         {
             var trimmedStatus = status.Trim().ToLowerInvariant();
-            query = query.Where(j => j.Status.ToLower() == trimmedStatus);
+            if (trimmedStatus == "pending")
+            {
+                query = query.Where(j => j.Status.ToLower() == "pending" || j.Status.ToLower() == "open");
+            }
+            else if (trimmedStatus == "assigned")
+            {
+                query = query.Where(j => j.Status.ToLower() == "assigned" || j.Status.ToLower() == "accepted");
+            }
+            else if (trimmedStatus == "inprogress")
+            {
+                query = query.Where(j => j.Status.ToLower() == "inprogress" || j.Status.ToLower() == "in progress");
+            }
+            else
+            {
+                query = query.Where(j => j.Status.ToLower() == trimmedStatus);
+            }
         }
 
         // 2. Job Type Filter
@@ -2611,7 +2671,7 @@ public class AdminService : IAdminService
                 Name = job.Customer != null ? job.Customer.Name : $"Customer #{job.CustomerId}",
                 Email = job.Customer != null ? job.Customer.Email : string.Empty,
                 Phone = job.Customer != null ? job.Customer.Phone : string.Empty,
-                Address = string.Empty,
+                Address = job.Customer != null ? job.Customer.Address : string.Empty,
                 AccountStatus = job.Customer != null ? job.Customer.AccountStatus : "Unknown"
             },
 
@@ -2770,9 +2830,9 @@ public class AdminService : IAdminService
         var sevenDaysAgo = now.AddDays(-7);
 
         var totalJobs = await _context.Jobs.CountAsync();
-        var pendingJobs = await _context.Jobs.CountAsync(j => j.Status == "Pending");
-        var assignedJobs = await _context.Jobs.CountAsync(j => j.Status == "Assigned");
-        var inProgressJobs = await _context.Jobs.CountAsync(j => j.Status == "InProgress");
+        var pendingJobs = await _context.Jobs.CountAsync(j => j.Status == "Pending" || j.Status == "Open");
+        var assignedJobs = await _context.Jobs.CountAsync(j => j.Status == "Assigned" || j.Status == "Accepted");
+        var inProgressJobs = await _context.Jobs.CountAsync(j => j.Status == "InProgress" || j.Status == "In Progress");
         var completedJobs = await _context.Jobs.CountAsync(j => j.Status == "Completed");
         var cancelledJobs = await _context.Jobs.CountAsync(j => j.Status == "Cancelled");
         var disputedJobs = await _context.Jobs.CountAsync(j => j.Status == "Disputed");
@@ -2783,13 +2843,13 @@ public class AdminService : IAdminService
 
         // Stuck in Assigned state for > 24 hours without starting work
         var stuckAssignedJobs = await _context.Jobs.CountAsync(j =>
-            j.Status == "Assigned" &&
+            (j.Status == "Assigned" || j.Status == "Accepted") &&
             ((j.AssignedAt.HasValue && j.AssignedAt.Value < twentyFourHoursAgo) ||
              (!j.AssignedAt.HasValue && j.CreatedAt < twentyFourHoursAgo)));
 
         // In progress for > 7 days without completion
         var overdueInProgressJobs = await _context.Jobs.CountAsync(j =>
-            j.Status == "InProgress" && j.CreatedAt < sevenDaysAgo);
+            (j.Status == "InProgress" || j.Status == "In Progress") && j.CreatedAt < sevenDaysAgo);
 
         return new JobOperationalSummaryDto
         {
@@ -2830,8 +2890,8 @@ public class AdminService : IAdminService
             return JobActionResult<AdminJobDetailDto>.NotFound($"Job #{jobId} was not found.");
         }
 
-        // State Check: Allow assignment only when the job is Pending and currently unassigned
-        if (job.Status != "Pending")
+        // State Check: Allow assignment only when the job is Pending/Open and currently unassigned
+        if (!IsPendingStatus(job.Status))
         {
             return JobActionResult<AdminJobDetailDto>.Conflict($"Cannot assign Job #{jobId}: Job is currently in '{job.Status}' status. Manual assignment is only allowed for 'Pending' jobs.");
         }
@@ -2940,7 +3000,7 @@ public class AdminService : IAdminService
             return JobActionResult<AdminJobDetailDto>.Conflict($"Cannot reassign Job #{jobId}: Job is in '{job.Status}' status. Reassignment is not permitted for completed, cancelled or disputed jobs.");
         }
 
-        if (job.Status != "Assigned")
+        if (!IsAssignedStatus(job.Status))
         {
             return JobActionResult<AdminJobDetailDto>.Conflict($"Cannot reassign Job #{jobId}: Job is currently in '{job.Status}' status. Reassignment is only allowed for 'Assigned' jobs.");
         }
@@ -3297,4 +3357,16 @@ public class AdminService : IAdminService
             throw;
         }
     }
+
+    private static bool IsPendingStatus(string? status) =>
+        string.Equals(status, "Pending", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(status, "Open", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsAssignedStatus(string? status) =>
+        string.Equals(status, "Assigned", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(status, "Accepted", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsInProgressStatus(string? status) =>
+        string.Equals(status, "InProgress", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(status, "In Progress", StringComparison.OrdinalIgnoreCase);
 }

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import StatusBadge from './StatusBadge';
 import JobAssignModal from './JobAssignModal';
 import JobReassignModal from './JobReassignModal';
@@ -9,10 +9,8 @@ import {
   XIcon,
   RefreshCwIcon,
   UsersCheckIcon,
-  AlertTriangleIcon,
   MapPinIcon,
   ClockIcon,
-  FileTextIcon,
   ShieldAlertIcon
 } from './AdminIcons';
 
@@ -27,10 +25,9 @@ export default function JobDetailModal({
 
   if (!job) return null;
 
-  const isPending = job.status === 'Pending';
-  const isAssigned = job.status === 'Assigned';
+  const isPending = job.status === 'Pending' || job.status === 'Open';
+  const isAssigned = job.status === 'Assigned' || job.status === 'Accepted';
   const isDisputed = job.status === 'Disputed';
-  const isCompleted = job.status === 'Completed';
   const isCancelled = job.status === 'Cancelled';
   const isDisputeResolved = !!job.disputeResolvedAt;
 

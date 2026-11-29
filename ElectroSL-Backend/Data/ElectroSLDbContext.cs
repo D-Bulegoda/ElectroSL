@@ -38,6 +38,8 @@ public class ElectroSLDbContext : DbContext
             entity.Property(u => u.Name).HasMaxLength(100).IsRequired();
             entity.Property(u => u.Role).HasMaxLength(30).IsRequired();
             entity.Property(u => u.Phone).HasMaxLength(20);
+            entity.Property(u => u.Address).HasMaxLength(300).HasDefaultValue(string.Empty);
+            entity.Property(u => u.PermanentDistrict).HasMaxLength(80);
             entity.Property(u => u.OtpCodeHash).HasMaxLength(256);
             entity.Property(u => u.IsActive).HasDefaultValue(true).IsRequired();
             entity.Property(u => u.AccountStatus).HasMaxLength(30).HasDefaultValue("Active").IsRequired();

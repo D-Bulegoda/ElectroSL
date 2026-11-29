@@ -8,7 +8,7 @@ export const saveAuthSession = (authData, extraProfile = {}) => {
   localStorage.setItem('role', authData.role || 'Customer');
 
   const existingRaw = localStorage.getItem('user');
-  let existingUser = {};
+  let existingUser;
   try {
     existingUser = existingRaw ? JSON.parse(existingRaw) : {};
   } catch {
@@ -19,11 +19,23 @@ export const saveAuthSession = (authData, extraProfile = {}) => {
     userId: authData.userId,
     name: authData.name || existingUser.name || 'User',
     email: authData.email || existingUser.email || '',
+    phone: extraProfile.phone || authData.phone || existingUser.phone || '',
     role: authData.role || 'Customer',
+    address:
+      extraProfile.address ||
+      extraProfile.permanentAddress ||
+      authData.address ||
+      authData.permanentAddress ||
+      existingUser.address ||
+      existingUser.permanentAddress ||
+      '',
     permanentAddress:
       extraProfile.permanentAddress ||
+      extraProfile.address ||
       authData.permanentAddress ||
+      authData.address ||
       existingUser.permanentAddress ||
+      existingUser.address ||
       '',
     permanentDistrict:
       extraProfile.permanentDistrict ||
@@ -179,10 +191,34 @@ export const verifyOTP = async (otpCode) => {
   });
 };
 
+export const getMyProfile = async () => {
+  return fetchWithAuth('/auth/me', { method: 'GET' });
+};
+
+export const updateMyProfile = async (profilePayload) => {
+  const result = await fetchWithAuth('/auth/profile', {
+    method: 'PUT',
+    body: JSON.stringify(profilePayload),
+  });
+
+  if (result?.auth?.token) {
+    saveAuthSession(result.auth, {
+      phone: result.profile?.phone ?? result.auth?.phone,
+      address: result.profile?.address ?? result.auth?.address,
+      permanentAddress: result.profile?.address ?? result.auth?.address,
+      permanentDistrict: result.profile?.permanentDistrict ?? result.auth?.permanentDistrict,
+    });
+  }
+
+  return result;
+};
+
 export const logoutUser = () => {
   localStorage.removeItem('token');
   localStorage.removeItem('jwt');
   localStorage.removeItem('role');
   localStorage.removeItem('user');
+  localStorage.removeItem('electricianId');
+  localStorage.removeItem('userId');
   window.dispatchEvent(new Event('electrosl-auth-change'));
 };

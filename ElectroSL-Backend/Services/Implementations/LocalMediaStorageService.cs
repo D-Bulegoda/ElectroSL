@@ -178,6 +178,11 @@ public class LocalMediaStorageService : IMediaStorageService
         }
 
         var normalized = storageKey.Trim().Replace('\\', '/').TrimStart('/');
+        if (normalized.StartsWith("PrivateStorage/", StringComparison.OrdinalIgnoreCase))
+        {
+            normalized = normalized.Substring("PrivateStorage/".Length);
+        }
+
         var segments = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
         if (segments.Length == 0 || segments.Length > 2)
         {
@@ -190,7 +195,8 @@ public class LocalMediaStorageService : IMediaStorageService
             return null;
         }
 
-        string targetDir;
+        var allowedPrefix = _privateStorageRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
         if (segments.Length == 2)
         {
             var folder = segments[0];
@@ -198,16 +204,31 @@ public class LocalMediaStorageService : IMediaStorageService
             {
                 return null;
             }
-            targetDir = Path.GetFullPath(Path.Combine(_privateStorageRoot, folder));
-        }
-        else
-        {
-            targetDir = _qualificationsDir;
+            var targetDir = Path.GetFullPath(Path.Combine(_privateStorageRoot, folder));
+            var fullPath = Path.GetFullPath(Path.Combine(targetDir, fileName));
+            return fullPath.StartsWith(allowedPrefix, StringComparison.OrdinalIgnoreCase) ? fullPath : null;
         }
 
-        var fullPath = Path.GetFullPath(Path.Combine(targetDir, fileName));
-        var allowedPrefix = _privateStorageRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        return fullPath.StartsWith(allowedPrefix, StringComparison.OrdinalIgnoreCase) ? fullPath : null;
+        var candidateDirs = new[]
+        {
+            _qualificationsDir,
+            Path.Combine(_privateStorageRoot, "documents"),
+            _privateStorageRoot,
+            Path.Combine(_privateStorageRoot, "receipts"),
+            Path.Combine(_privateStorageRoot, "job-images")
+        };
+
+        foreach (var candidateDir in candidateDirs)
+        {
+            var candidatePath = Path.GetFullPath(Path.Combine(candidateDir, fileName));
+            if (candidatePath.StartsWith(allowedPrefix, StringComparison.OrdinalIgnoreCase) && File.Exists(candidatePath))
+            {
+                return candidatePath;
+            }
+        }
+
+        var defaultPath = Path.GetFullPath(Path.Combine(_qualificationsDir, fileName));
+        return defaultPath.StartsWith(allowedPrefix, StringComparison.OrdinalIgnoreCase) ? defaultPath : null;
     }
 
     private static string SanitizeSegment(string? raw, string fallback)

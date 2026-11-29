@@ -27,6 +27,9 @@ public static class DbInitializer
                 return;
             }
 
+            // 0. Ensure backwards-compatible schema columns exist on pre-existing databases
+            await EnsureSchemaUpdatesAsync(context, logger, cts.Token);
+
             // 1. Seed Initial Admin Account (Phase 0 Foundation - required for admin access)
             await SeedAdminAccountAsync(context, configuration, logger, cts.Token);
 
@@ -45,6 +48,58 @@ public static class DbInitializer
         catch (Exception ex)
         {
             logger.LogWarning("[DbInitializer] Initialization note: {Message}", ex.Message);
+        }
+    }
+
+    private static async Task EnsureSchemaUpdatesAsync(ElectroSLDbContext context, ILogger logger, CancellationToken ct)
+    {
+        try
+        {
+            var connection = context.Database.GetDbConnection();
+            if (connection.State != System.Data.ConnectionState.Open)
+            {
+                await connection.OpenAsync(ct);
+            }
+
+            await EnsureColumnAsync(connection, "Users", "Address", "varchar(300) NOT NULL DEFAULT ''", logger, ct);
+            await EnsureColumnAsync(connection, "Users", "PermanentDistrict", "varchar(80) NULL", logger, ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning("[DbInitializer] Schema check skipped: {Message}", ex.Message);
+        }
+    }
+
+    private static async Task EnsureColumnAsync(
+        System.Data.Common.DbConnection connection,
+        string tableName,
+        string columnName,
+        string columnDefinition,
+        ILogger logger,
+        CancellationToken ct)
+    {
+        using var checkCmd = connection.CreateCommand();
+        checkCmd.CommandText =
+            "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = @tbl AND COLUMN_NAME = @col;";
+
+        var tblParam = checkCmd.CreateParameter();
+        tblParam.ParameterName = "@tbl";
+        tblParam.Value = tableName;
+        checkCmd.Parameters.Add(tblParam);
+
+        var colParam = checkCmd.CreateParameter();
+        colParam.ParameterName = "@col";
+        colParam.Value = columnName;
+        checkCmd.Parameters.Add(colParam);
+
+        var countObj = await checkCmd.ExecuteScalarAsync(ct);
+        var exists = Convert.ToInt32(countObj) > 0;
+        if (!exists)
+        {
+            using var alterCmd = connection.CreateCommand();
+            alterCmd.CommandText = $"ALTER TABLE `{tableName}` ADD COLUMN `{columnName}` {columnDefinition};";
+            await alterCmd.ExecuteNonQueryAsync(ct);
+            logger.LogInformation("[DbInitializer] Added missing column {Table}.{Column}.", tableName, columnName);
         }
     }
 

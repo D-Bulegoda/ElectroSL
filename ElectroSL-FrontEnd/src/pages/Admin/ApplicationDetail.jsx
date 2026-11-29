@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import adminService from '../../services/adminService';
 import StatusBadge from '../../components/admin/StatusBadge';
@@ -41,7 +41,7 @@ const ApplicationDetail = ({ profileId, onBack, onStatusUpdated }) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
 
-  const fetchDetail = async () => {
+  const fetchDetail = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
@@ -53,13 +53,19 @@ const ApplicationDetail = ({ profileId, onBack, onStatusUpdated }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [effectiveProfileId]);
 
   useEffect(() => {
-    if (effectiveProfileId) {
-      fetchDetail();
-    }
-  }, [effectiveProfileId]);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      setFeedback(null);
+      if (effectiveProfileId) {
+        fetchDetail();
+      }
+    });
+    return () => { active = false; };
+  }, [effectiveProfileId, fetchDetail]);
 
   const handleApprove = () => {
     if (!detail) return;
@@ -197,9 +203,10 @@ const ApplicationDetail = ({ profileId, onBack, onStatusUpdated }) => {
   }
 
   const isApproved = detail.verificationStatus === 'Approved';
-  const hasDocuments = detail.nicDocumentUrl && detail.nvqCertificateUrl;
-  const canNormalApprove = !isApproved && hasDocuments && detail.simulatorPassed;
-  const canOverrideApprove = !isApproved && hasDocuments && !detail.simulatorPassed;
+  const isPending = detail.verificationStatus === 'Pending';
+  const hasDocuments = Boolean(detail.nicDocumentUrl && detail.nvqCertificateUrl);
+  const canNormalApprove = isPending && hasDocuments && detail.simulatorPassed;
+  const canOverrideApprove = isPending && hasDocuments && !detail.simulatorPassed;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', maxWidth: '1100px' }}>
@@ -329,6 +336,11 @@ const ApplicationDetail = ({ profileId, onBack, onStatusUpdated }) => {
               </div>
 
               <div>
+                <span className="admin-label">Phone Number (+94)</span>
+                <div style={{ fontWeight: 600, color: '#0f172a' }}>{detail.phone || 'Not provided'}</div>
+              </div>
+
+              <div>
                 <span className="admin-label">Sri Lankan NIC</span>
                 <div style={{ fontWeight: 600, color: '#000000' }}>{detail.nicNumber || 'Not provided'}</div>
               </div>
@@ -346,6 +358,11 @@ const ApplicationDetail = ({ profileId, onBack, onStatusUpdated }) => {
               <div>
                 <span className="admin-label">Wallet Balance</span>
                 <div style={{ fontWeight: 600, color: '#0f172a' }}>{formatCurrency(detail.walletBalance || 0)}</div>
+              </div>
+
+              <div style={{ gridColumn: '1 / -1' }}>
+                <span className="admin-label">Registered Address</span>
+                <div style={{ color: '#334155' }}>{detail.address || 'Not provided'}</div>
               </div>
             </div>
           </div>

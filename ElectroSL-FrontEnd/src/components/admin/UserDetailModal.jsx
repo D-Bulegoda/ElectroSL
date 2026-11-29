@@ -1,6 +1,5 @@
-import React from 'react';
 import { formatCurrency, formatDateTime } from '../../utils/formattingHelpers';
-import { XIcon, CheckIcon, ShieldAlertIcon } from './AdminIcons';
+import { XIcon, ShieldAlertIcon } from './AdminIcons';
 
 export default function UserDetailModal({ user, onClose, onActivate, onDeactivate, onSuspend, onRestore }) {
   if (!user) return null;
@@ -189,7 +188,7 @@ export default function UserDetailModal({ user, onClose, onActivate, onDeactivat
               </div>
               <div>
                 <span style={{ color: '#64748b' }}>Phone: </span>
-                <strong style={{ color: '#0f172a' }}>{user.phoneNumber || 'Not provided'}</strong>
+                <strong style={{ color: '#0f172a' }}>{user.phone || user.phoneNumber || 'Not provided'}</strong>
               </div>
               <div>
                 <span style={{ color: '#64748b' }}>Address: </span>
@@ -311,7 +310,7 @@ export default function UserDetailModal({ user, onClose, onActivate, onDeactivat
                 </div>
                 <div>
                   <span style={{ color: '#64748b' }}>Documents Attached: </span>
-                  <span>{user.hasNicDocument ? 'NIC ✓' : 'No NIC'} • {user.hasNvqCertificate ? 'NVQ ✓' : 'No NVQ'}</span>
+                  <span>{(user.hasNicDocument ?? Boolean(user.nicDocumentUrl)) ? 'NIC ✓' : 'No NIC'} • {(user.hasNvqCertificate ?? Boolean(user.nvqCertificateUrl)) ? 'NVQ ✓' : 'No NVQ'}</span>
                 </div>
               </div>
 

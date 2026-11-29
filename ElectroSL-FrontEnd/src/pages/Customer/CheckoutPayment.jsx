@@ -1,13 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Link, useSearchParams, useLocation } from 'react-router-dom';
 import { getCheckoutSummary, processPayment } from '../../services/mockPaymentService';
 
 export default function CheckoutPayment() {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const location = useLocation();
 
   const initialJobId = searchParams.get('jobId') || location.state?.jobId || 1;
-  const [jobId, setJobId] = useState(Number(initialJobId));
+  const [jobId] = useState(Number(initialJobId));
 
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -20,11 +20,7 @@ export default function CheckoutPayment() {
   const [message, setMessage] = useState('');
   const [receipt, setReceipt] = useState(null);
 
-  useEffect(() => {
-    loadCheckoutSummary(jobId);
-  }, [jobId]);
-
-  const loadCheckoutSummary = async (targetJobId) => {
+  const loadCheckoutSummary = useCallback(async (targetJobId) => {
     setLoading(true);
     setError('');
     setMessage('');
@@ -43,7 +39,15 @@ export default function CheckoutPayment() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) loadCheckoutSummary(jobId);
+    });
+    return () => { active = false; };
+  }, [jobId, loadCheckoutSummary]);
 
   const handlePayment = async () => {
     if (!summary || !summary.isPaymentEligible) {

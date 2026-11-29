@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import adminService from '../../services/adminService';
 import { formatCurrency, formatDateTime } from '../../utils/formattingHelpers';
 import {
@@ -6,17 +6,11 @@ import {
   DownloadIcon,
   PrinterIcon,
   RefreshCwIcon,
-  CalendarIcon,
   CreditCardIcon,
   BriefcaseIcon,
   UsersCheckIcon,
   TagIcon,
-  HistoryIcon,
-  FilterIcon,
-  TrendingUpIcon,
-  DollarSignIcon,
-  CheckIcon,
-  AlertTriangleIcon
+  HistoryIcon
 } from '../../components/admin/AdminIcons';
 
 const DATE_RANGE_OPTIONS = [
@@ -40,17 +34,17 @@ export default function AdminReports() {
   // Data states
   const [analytics, setAnalytics] = useState(null);
   const [financialSummary, setFinancialSummary] = useState(null);
-  const [transactions, setTransactions] = useState([]);
   const [jobSummary, setJobSummary] = useState(null);
   const [jobs, setJobs] = useState([]);
   const [applications, setApplications] = useState([]);
-  const [users, setUsers] = useState([]);
+  const [, setTransactions] = useState([]);
+  const [, setUsers] = useState([]);
   const [catalogItems, setCatalogItems] = useState([]);
   const [claims, setClaims] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [exporting, setExporting] = useState(false);
 
-  const loadReportData = async (range = dateRange, cFrom = customFrom, cTo = customTo) => {
+  const loadReportData = useCallback(async (range = dateRange, cFrom = customFrom, cTo = customTo) => {
     try {
       setRefreshing(true);
       setError(null);
@@ -72,7 +66,7 @@ export default function AdminReports() {
         adminService.getFinancialSummary().catch(() => null),
         adminService.getFinancialTransactions({ pageSize: 100 }).catch(() => ({ items: [] })),
         adminService.getJobOperationalSummary().catch(() => null),
-        adminService.getJobs({ pageSize: 100 }).catch(() => ({ items: [] })),
+        adminService.getAdminJobs({ pageSize: 100 }).catch(() => ({ items: [] })),
         adminService.getApplications('all').catch(() => []),
         adminService.getUsers().catch(() => []),
         adminService.getCatalogItems().catch(() => []),
@@ -101,11 +95,15 @@ export default function AdminReports() {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, [dateRange, customFrom, customTo]);
 
   useEffect(() => {
-    loadReportData(dateRange);
-  }, [dateRange]);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) loadReportData(dateRange);
+    });
+    return () => { active = false; };
+  }, [dateRange, loadReportData]);
 
   const handleRangeChange = (rangeId) => {
     setDateRange(rangeId);
@@ -171,185 +169,6 @@ export default function AdminReports() {
     } finally {
       setExporting(false);
     }
-  };
-
-  // Helper to format CSV values
-  const escapeCsv = (val) => {
-    if (val === null || val === undefined) return '""';
-    const s = String(val).replace(/"/g, '""');
-    return `"${s}"`;
-  };
-
-  // Trigger Excel (.csv) Export
-  const handleExportCsv = () => {
-    let csvContent = '\uFEFF'; // UTF-8 BOM for Microsoft Excel native compatibility
-    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-    let filename = `ElectroSL_${activeTab.toUpperCase()}_Report_${timestamp}.csv`;
-
-    const rangeLabel = DATE_RANGE_OPTIONS.find((r) => r.id === dateRange)?.label || dateRange;
-    const headerMetadata = [
-      `"ElectroSL Enterprise Reporting System"`,
-      `"Report Type:","${activeTab.toUpperCase()} SUMMARY REPORT"`,
-      `"Date Range:","${rangeLabel}"`,
-      `"Generated At:","${new Date().toUTCString()}"`,
-      `""`
-    ].join('\r\n');
-
-    if (activeTab === 'financial') {
-      const gmv = analytics?.totalGmv || financialSummary?.totalGrossJobValue || 0;
-      const commission = analytics?.platformCommission || financialSummary?.totalPlatformCommission || 0;
-      const digital = analytics?.fullDigitalOnlineCollections || financialSummary?.totalCollectedOnline || 0;
-      const cashSplit = analytics?.cashSplitOnlineCollections || 0;
-      const directCash = analytics?.directCashPaidToElectricians || financialSummary?.totalDirectCashToElectricians || 0;
-      const earnings = analytics?.electricianEarnings || financialSummary?.totalElectricianEarnings || 0;
-      const liability = analytics?.outstandingWalletLiability || financialSummary?.outstandingWalletLiability || 0;
-      const payouts = analytics?.totalRecordedPayouts || financialSummary?.totalRecordedPayouts || 0;
-
-      const summaryBlock = [
-        `"EXECUTIVE FINANCIAL SUMMARY"`,
-        `"Metric","Amount (LKR)","Description"`,
-        `"Total Gross Merchandise Value (GMV)",${gmv},"Total agreed job value including approved materials"`,
-        `"Platform Commission Revenue (15%)",${commission},"ElectroSL authoritative 15% fee"`,
-        `"FullDigital Online Collections",${digital},"100% online gateway collections"`,
-        `"CashSplit Online Collections",${cashSplit},"15% platform fee collected online for split jobs"`,
-        `"Direct Cash to Electricians",${directCash},"85% cash settled directly on site"`,
-        `"Total Electrician Earnings",${earnings},"85% technician net compensation"`,
-        `"Current Wallet Liability",${liability},"Sum of active technician virtual balances"`,
-        `"Total Recorded Payouts",${payouts},"Disbursed out-of-band bank transfers"`,
-        `""`,
-        `"FINANCIAL TRANSACTION LEDGER"`
-      ].join('\r\n');
-
-      const headers = ['Transaction ID', 'Electrician', 'Email', 'Type', 'Amount (LKR)', 'Balance Before', 'Balance After', 'Date (UTC)', 'Description'];
-      const rows = transactions.map((t) => [
-        escapeCsv(t.transactionId),
-        escapeCsv(t.electricianName),
-        escapeCsv(t.electricianEmail),
-        escapeCsv(t.transactionTypeName),
-        t.amount,
-        t.balanceBefore,
-        t.balanceAfter,
-        escapeCsv(t.createdAtUtc),
-        escapeCsv(t.description)
-      ].join(','));
-
-      csvContent += `${headerMetadata}\r\n${summaryBlock}\r\n${headers.map(escapeCsv).join(',')}\r\n${rows.join('\r\n')}`;
-    } else if (activeTab === 'jobs') {
-      const summaryBlock = [
-        `"JOB OPERATIONS SUMMARY"`,
-        `"Total Jobs",${jobSummary?.totalJobs || jobs.length}`,
-        `"In Progress",${jobSummary?.inProgressJobs || 0}`,
-        `"Completed",${jobSummary?.completedJobs || 0}`,
-        `"Cancelled",${jobSummary?.cancelledJobs || 0}`,
-        `"Disputed",${jobSummary?.disputedJobs || 0}`,
-        `"Emergency Jobs",${jobSummary?.emergencyJobs || 0}`,
-        `"Unassigned Jobs",${jobSummary?.unassignedJobs || 0}`,
-        `""`,
-        `"DETAILED JOB DISPATCH REGISTER"`
-      ].join('\r\n');
-
-      const headers = ['Job ID', 'Job Type', 'Description', 'Client', 'Assigned Electrician', 'Status', 'Emergency', 'Created Date (UTC)'];
-      const rows = jobs.map((j) => [
-        escapeCsv(j.jobId),
-        escapeCsv(j.jobType),
-        escapeCsv(j.description),
-        escapeCsv(j.customerName || j.customer?.name || 'Customer'),
-        escapeCsv(j.electricianName || j.electrician?.name || 'Unassigned'),
-        escapeCsv(j.status),
-        escapeCsv(j.isEmergency ? 'YES' : 'NO'),
-        escapeCsv(j.createdAt)
-      ].join(','));
-
-      csvContent += `${headerMetadata}\r\n${summaryBlock}\r\n${headers.map(escapeCsv).join(',')}\r\n${rows.join('\r\n')}`;
-    } else if (activeTab === 'technicians') {
-      const summaryBlock = [
-        `"TECHNICIAN ACCREDITATION SUMMARY"`,
-        `"Total Registered Technicians",${analytics?.technicianStats?.total || applications.length}`,
-        `"Approved & Licensed",${analytics?.technicianStats?.approved || 0}`,
-        `"Pending Review",${analytics?.technicianStats?.pending || 0}`,
-        `"Rejected",${analytics?.technicianStats?.rejected || 0}`,
-        `"Suspended / Inactive",${analytics?.technicianStats?.suspendedOrInactive || 0}`,
-        `""`,
-        `"TECHNICIAN DIRECTORY & ACCREDITATION REGISTER"`
-      ].join('\r\n');
-
-      const headers = ['Profile ID', 'Technician Name', 'Email', 'Specialization', 'Accreditation Status', 'Simulator Status', 'Wallet Balance (LKR)'];
-      const rows = applications.map((a) => [
-        escapeCsv(a.profileId),
-        escapeCsv(a.name),
-        escapeCsv(a.email),
-        escapeCsv(a.specialization || 'General Electrician'),
-        escapeCsv(a.verificationStatus),
-        escapeCsv(a.simulatorPassed ? 'Passed' : 'Incomplete / Pending'),
-        a.walletBalance || 0.00
-      ].join(','));
-
-      csvContent += `${headerMetadata}\r\n${summaryBlock}\r\n${headers.map(escapeCsv).join(',')}\r\n${rows.join('\r\n')}`;
-    } else if (activeTab === 'equipment') {
-      const summaryBlock = [
-        `"EQUIPMENT CATALOG & BENCHMARK SUMMARY"`,
-        `"Catalog Items",${catalogItems.length}`,
-        `"Flagged Price Claims",${claims.length}`,
-        `""`,
-        `"EQUIPMENT CATALOG BENCHMARKS"`
-      ].join('\r\n');
-
-      const catHeaders = ['Item ID', 'Item Name', 'Category', 'Brand', 'Specification', 'Market Price (LKR)', 'Variance Threshold (%)', 'Active'];
-      const catRows = catalogItems.map((c) => [
-        escapeCsv(c.itemId),
-        escapeCsv(c.itemName),
-        escapeCsv(c.category),
-        escapeCsv(c.brandName),
-        escapeCsv(c.specification),
-        c.standardMarketPrice,
-        c.priceVarianceThreshold,
-        escapeCsv(c.isActive ? 'Active' : 'Inactive')
-      ].join(','));
-
-      const claimHeaders = ['Claim ID', 'Job ID', 'Item Name', 'Claimed Price (LKR)', 'Benchmark Price (LKR)', 'Status', 'Reviewer Notes'];
-      const claimRows = claims.map((cl) => [
-        escapeCsv(cl.claimId),
-        escapeCsv(cl.jobId),
-        escapeCsv(cl.itemName),
-        cl.claimedPrice,
-        cl.standardMarketPrice,
-        escapeCsv(cl.status),
-        escapeCsv(cl.reviewerNotes || 'N/A')
-      ].join(','));
-
-      csvContent += `${headerMetadata}\r\n${summaryBlock}\r\n${catHeaders.map(escapeCsv).join(',')}\r\n${catRows.join('\r\n')}\r\n\r\n"FLAGGED EQUIPMENT PRICE CLAIMS"\r\n${claimHeaders.map(escapeCsv).join(',')}\r\n${claimRows.join('\r\n')}`;
-    } else if (activeTab === 'activity') {
-      const summaryBlock = [
-        `"ADMINISTRATIVE AUDIT TRAIL SUMMARY"`,
-        `"Total Logged Events",${auditLogs.length}`,
-        `""`,
-        `"AUDIT LOG EVENTS"`
-      ].join('\r\n');
-
-      const headers = ['Audit ID', 'Action Type', 'Entity Type', 'Entity ID', 'Admin Email', 'Description', 'Reason / Notes', 'IP Address', 'Timestamp (UTC)'];
-      const rows = auditLogs.map((l) => [
-        escapeCsv(l.auditLogId),
-        escapeCsv(l.actionType),
-        escapeCsv(l.entityType),
-        escapeCsv(l.entityId),
-        escapeCsv(l.adminEmail || 'System'),
-        escapeCsv(l.description),
-        escapeCsv(l.reason || 'None provided'),
-        escapeCsv(l.ipAddress || 'Internal'),
-        escapeCsv(l.createdAtUtc)
-      ].join(','));
-
-      csvContent += `${headerMetadata}\r\n${summaryBlock}\r\n${headers.map(escapeCsv).join(',')}\r\n${rows.join('\r\n')}`;
-    }
-
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', filename);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
   };
 
   // Trigger Print / Save as PDF
@@ -960,8 +779,8 @@ export default function AdminReports() {
                     </tr>
                   ) : (
                     claims.map((cl) => (
-                      <tr key={`claim-rep-${cl.claimId}`}>
-                        <td style={{ fontWeight: 600 }}>#{cl.claimId}</td>
+                      <tr key={`claim-rep-${cl.id ?? cl.claimId}`}>
+                        <td style={{ fontWeight: 600 }}>#{cl.id ?? cl.claimId}</td>
                         <td>#{cl.jobId}</td>
                         <td style={{ fontWeight: 500 }}>{cl.itemName}</td>
                         <td style={{ textAlign: 'right', color: '#991b1b', fontWeight: 600 }}>{formatCurrency(cl.claimedPrice)}</td>

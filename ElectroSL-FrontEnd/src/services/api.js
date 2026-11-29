@@ -30,7 +30,7 @@ export const fetchWithAuth = async (endpoint, options = {}) => {
   });
 
   if (!response.ok) {
-    let errorDetail = 'Request failed';
+    let errorDetail;
     try {
       const errJson = await response.json();
       errorDetail = errJson.message || errJson.title || JSON.stringify(errJson);

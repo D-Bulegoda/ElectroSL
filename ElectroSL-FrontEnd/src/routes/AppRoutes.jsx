@@ -1,4 +1,3 @@
-import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { getAuthSession } from '../services/authService';
 
@@ -13,6 +12,7 @@ import ProtectedRoute from './ProtectedRoute';
 import Login from '../pages/Auth/Login';
 import CustomerSignUp from '../pages/Auth/CustomerSignUp';
 import SignUpElectrician from '../pages/Auth/SignUpElectrician';
+import UserProfile from '../pages/Auth/UserProfile';
 
 // Customer pages
 import CustomerHome from '../pages/Customer/CustomerHome';
@@ -84,6 +84,14 @@ function RequireElectricianAuth({ children }) {
   return children;
 }
 
+function RequireCustomerOrElectricianProfile() {
+  const session = getAuthSession();
+  if (!session?.token || !session?.user) {
+    return <Navigate to="/login?redirect=%2Fprofile" replace />;
+  }
+  return <UserProfile />;
+}
+
 function AppRoutes() {
   return (
     <BrowserRouter>
@@ -131,6 +139,14 @@ function AppRoutes() {
         <Route path="/customer/signup" element={<CustomerSignUp />} />
         <Route path="/electrician/signup" element={<SignUpElectrician />} />
         <Route path="/signup-electrician" element={<SignUpElectrician />} />
+
+        {/* Shared Authenticated Profile Page (Customer / Electrician) */}
+        <Route
+          path="/profile"
+          element={
+            <RequireCustomerOrElectricianProfile />
+          }
+        />
 
         {/* Customer Portal (Protected: Customer Login Required) */}
         <Route

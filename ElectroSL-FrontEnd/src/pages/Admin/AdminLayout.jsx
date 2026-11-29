@@ -1,7 +1,7 @@
-import React, { useContext } from 'react';
+import { useContext } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import AdminSidebar from '../../components/admin/AdminSidebar';
-import { AuthContext } from '../../context/AuthContext';
+import { AuthContext } from '../../context/contexts';
 import './admin.css';
 
 const AdminLayout = () => {

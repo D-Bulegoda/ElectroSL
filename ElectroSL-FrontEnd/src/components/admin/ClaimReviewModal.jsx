@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import Modal from '../common/Modal';
 import { formatCurrency } from '../../utils/formattingHelpers';
 
@@ -9,8 +9,13 @@ const ClaimReviewModal = ({ isOpen, onClose, onConfirm, action, claim, isSubmitt
   const isApprove = action === 'approve';
 
   useEffect(() => {
-    setNotes('');
-    setError('');
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      setNotes('');
+      setError('');
+    });
+    return () => { active = false; };
   }, [isOpen, action, claim]);
 
   if (!isOpen || !claim) return null;
