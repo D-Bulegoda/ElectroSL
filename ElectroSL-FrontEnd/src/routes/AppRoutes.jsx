@@ -14,7 +14,12 @@ import CustomerSignUp from '../pages/Auth/CustomerSignUp';
 import SignUpElectrician from '../pages/Auth/SignUpElectrician';
 import UserProfile from '../pages/Auth/UserProfile';
 
+// Shared Portal Layouts
+import CustomerLayout from '../components/portal/CustomerLayout';
+import ElectricianLayout from '../components/portal/ElectricianLayout';
+
 // Customer pages
+import CustomerDashboard from '../pages/Customer/CustomerDashboard';
 import CustomerHome from '../pages/Customer/CustomerHome';
 import PostNewJob from '../pages/Customer/PostNewJob';
 import EmergencySOS from '../pages/Customer/EmergencySOS';
@@ -34,7 +39,7 @@ import DigitalPortfolio from '../pages/Electrician/DigitalPortfolio';
 import WalletAndEarnings from '../pages/Electrician/WalletAndEarnings';
 import CircuitSimulator from '../pages/Electrician/CircuitSimulator';
 
-// Admin pages
+// Admin pages (100% Intact)
 import AdminLayout from '../pages/Admin/AdminLayout';
 import AdminDashboard from '../pages/Admin/AdminDashboard';
 import TechnicianManagement from '../pages/Admin/TechnicianManagement';
@@ -50,8 +55,7 @@ import MockPaymentGateway from '../components/payments/MockPaymentGateway';
 import NotificationBell from '../components/NotificationBell';
 import UserProfileBadge from '../components/UserProfileBadge';
 
-// Inline guard: requires a logged-in Customer account
-function RequireCustomerProfile({ children, fallback = '/login' }) {
+function RequireCustomerLayout({ fallback = '/login' }) {
   const location = useLocation();
   const session = getAuthSession();
 
@@ -64,11 +68,10 @@ function RequireCustomerProfile({ children, fallback = '/login' }) {
     return <Navigate to="/login" replace />;
   }
 
-  return children;
+  return <CustomerLayout />;
 }
 
-// Inline guard: requires a logged-in Electrician account
-function RequireElectricianAuth({ children }) {
+function RequireElectricianLayout() {
   const location = useLocation();
   const session = getAuthSession();
 
@@ -81,7 +84,7 @@ function RequireElectricianAuth({ children }) {
     return <Navigate to="/login" replace />;
   }
 
-  return children;
+  return <ElectricianLayout />;
 }
 
 function RequireCustomerOrElectricianProfile() {
@@ -89,6 +92,23 @@ function RequireCustomerOrElectricianProfile() {
   if (!session?.token || !session?.user) {
     return <Navigate to="/login?redirect=%2Fprofile" replace />;
   }
+
+  if (session.role === 'Electrician') {
+    return (
+      <ElectricianLayout>
+        <UserProfile />
+      </ElectricianLayout>
+    );
+  }
+
+  if (session.role === 'Customer') {
+    return (
+      <CustomerLayout>
+        <UserProfile />
+      </CustomerLayout>
+    );
+  }
+
   return <UserProfile />;
 }
 
@@ -140,151 +160,42 @@ function AppRoutes() {
         <Route path="/electrician/signup" element={<SignUpElectrician />} />
         <Route path="/signup-electrician" element={<SignUpElectrician />} />
 
-        {/* Shared Authenticated Profile Page (Customer / Electrician) */}
-        <Route
-          path="/profile"
-          element={
-            <RequireCustomerOrElectricianProfile />
-          }
-        />
+        {/* Shared Authenticated Profile Page wrapped in Role Portal Layout */}
+        <Route path="/profile" element={<RequireCustomerOrElectricianProfile />} />
 
-        {/* Customer Portal (Protected: Customer Login Required) */}
-        <Route
-          path="/customer/home"
-          element={
-            <RequireCustomerProfile>
-              <CustomerHome />
-            </RequireCustomerProfile>
-          }
-        />
-        <Route
-          path="/customer/post-job"
-          element={
-            <RequireCustomerProfile fallback="/signup">
-              <PostNewJob />
-            </RequireCustomerProfile>
-          }
-        />
-        <Route
-          path="/customer/emergency"
-          element={
-            <RequireCustomerProfile>
-              <EmergencySOS />
-            </RequireCustomerProfile>
-          }
-        />
-        {/* Redirect legacy bids route to live job tracking */}
-        <Route path="/customer/bids" element={<Navigate replace to="/customer/tracking" />} />
-        <Route
-          path="/customer/tracking"
-          element={
-            <RequireCustomerProfile>
-              <LiveJobTracking />
-            </RequireCustomerProfile>
-          }
-        />
-        <Route
-          path="/customer/equipment-bill"
-          element={
-            <RequireCustomerProfile>
-              <ApproveEquipmentBill />
-            </RequireCustomerProfile>
-          }
-        />
-        <Route
-          path="/customer/payment"
-          element={
-            <RequireCustomerProfile>
-              <CheckoutPayment />
-            </RequireCustomerProfile>
-          }
-        />
-        <Route
-          path="/customer/review"
-          element={
-            <RequireCustomerProfile>
-              <SubmitReview />
-            </RequireCustomerProfile>
-          }
-        />
+        {/* Customer Portal (Wrapped in CustomerLayout) */}
+        <Route path="/customer" element={<RequireCustomerLayout />}>
+          <Route index element={<Navigate replace to="/customer/dashboard" />} />
+          <Route path="dashboard" element={<CustomerDashboard />} />
+          <Route path="home" element={<CustomerHome />} />
+          <Route path="dispatch" element={<PostNewJob />} />
+          <Route path="request-service" element={<PostNewJob />} />
+          <Route path="post-job" element={<PostNewJob />} />
+          <Route path="emergency" element={<EmergencySOS />} />
+          <Route path="jobs" element={<LiveJobTracking />} />
+          <Route path="tracking" element={<LiveJobTracking />} />
+          <Route path="equipment-bill" element={<ApproveEquipmentBill />} />
+          <Route path="checkout" element={<CheckoutPayment />} />
+          <Route path="checkout/:jobId" element={<CheckoutPayment />} />
+          <Route path="payment" element={<CheckoutPayment />} />
+          <Route path="review" element={<SubmitReview />} />
+        </Route>
 
-        {/* Electrician Portal (Protected: Electrician Login Required) */}
-        <Route
-          path="/electrician/dashboard"
-          element={
-            <RequireElectricianAuth>
-              <ElectricianDashboard />
-            </RequireElectricianAuth>
-          }
-        />
-        <Route
-          path="/electrician/availability"
-          element={
-            <RequireElectricianAuth>
-              <ToggleAvailability />
-            </RequireElectricianAuth>
-          }
-        />
-        <Route
-          path="/electrician/jobs"
-          element={
-            <RequireElectricianAuth>
-              <IncomingJobAlerts />
-            </RequireElectricianAuth>
-          }
-        />
-        <Route
-          path="/electrician/quotation"
-          element={<Navigate replace to="/electrician/jobs" />}
-        />
-        <Route
-          path="/electrician/active-jobs"
-          element={
-            <RequireElectricianAuth>
-              <ActiveJobExecution />
-            </RequireElectricianAuth>
-          }
-        />
-        <Route
-          path="/electrician/otp-verification"
-          element={
-            <RequireElectricianAuth>
-              <OTPStartWork />
-            </RequireElectricianAuth>
-          }
-        />
-        <Route
-          path="/electrician/equipment"
-          element={
-            <RequireElectricianAuth>
-              <SubmitEquipmentList />
-            </RequireElectricianAuth>
-          }
-        />
-        <Route
-          path="/electrician/portfolio"
-          element={
-            <RequireElectricianAuth>
-              <DigitalPortfolio />
-            </RequireElectricianAuth>
-          }
-        />
-        <Route
-          path="/electrician/wallet"
-          element={
-            <RequireElectricianAuth>
-              <WalletAndEarnings />
-            </RequireElectricianAuth>
-          }
-        />
-        <Route
-          path="/electrician/simulator"
-          element={
-            <RequireElectricianAuth>
-              <CircuitSimulator />
-            </RequireElectricianAuth>
-          }
-        />
+        {/* Electrician Portal (Wrapped in ElectricianLayout) */}
+        <Route path="/electrician" element={<RequireElectricianLayout />}>
+          <Route index element={<Navigate replace to="/electrician/dashboard" />} />
+          <Route path="dashboard" element={<ElectricianDashboard />} />
+          <Route path="alerts" element={<IncomingJobAlerts />} />
+          <Route path="jobs" element={<IncomingJobAlerts />} />
+          <Route path="active-job" element={<ActiveJobExecution />} />
+          <Route path="active-jobs" element={<ActiveJobExecution />} />
+          <Route path="otp-verification" element={<OTPStartWork />} />
+          <Route path="equipment" element={<SubmitEquipmentList />} />
+          <Route path="availability" element={<ToggleAvailability />} />
+          <Route path="portfolio" element={<DigitalPortfolio />} />
+          <Route path="wallet" element={<WalletAndEarnings />} />
+          <Route path="simulator" element={<CircuitSimulator />} />
+        </Route>
 
         {/* Mock Payment & SignalR Notification Test Route */}
         <Route

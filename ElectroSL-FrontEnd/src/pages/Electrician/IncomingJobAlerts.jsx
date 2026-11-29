@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import PortalPageHeader, { PortalStatusPill } from '../../components/portal/PortalPageHeader';
+import { BellAlertIcon, CheckIcon } from '../../components/portal/PortalIcons';
 import { fetchWithAuth } from '../../services/api';
 import { getAuthSession } from '../../services/authService';
 
@@ -10,8 +12,9 @@ export default function IncomingJobAlerts() {
   const [acceptingId, setAcceptingId] = useState(null);
   const navigate = useNavigate();
 
-  const loadOpenJobs = async () => {
+  const loadOpenJobs = useCallback(async () => {
     setError('');
+    setLoading(true);
     try {
       const data = await fetchWithAuth('/job/open');
       setJobs(Array.isArray(data) ? data : []);
@@ -21,7 +24,7 @@ export default function IncomingJobAlerts() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -29,7 +32,7 @@ export default function IncomingJobAlerts() {
       if (active) loadOpenJobs();
     });
     return () => { active = false; };
-  }, []);
+  }, [loadOpenJobs]);
 
   const handleAcceptJob = async (jobId) => {
     const session = getAuthSession();
@@ -46,7 +49,7 @@ export default function IncomingJobAlerts() {
         body: JSON.stringify({ electricianId: session.user.userId }),
       });
 
-      navigate('/electrician/active-jobs', { state: { jobId } });
+      navigate(`/electrician/active-job?jobId=${jobId}`, { state: { jobId } });
     } catch (err) {
       setError(err.message || 'Could not accept job.');
       loadOpenJobs();
@@ -56,65 +59,95 @@ export default function IncomingJobAlerts() {
   };
 
   return (
-    <div className="incoming-jobs-page">
-      <h1>Available Job Requests</h1>
-      <p>Choose a pending job near your current location to attend immediately.</p>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', maxWidth: '1080px' }}>
+      <PortalPageHeader
+        backTo="/electrician/dashboard"
+        backLabel="Back"
+        title="Incoming Job Alerts"
+        status="Open"
+        statusLabel={`${jobs.length} AVAILABLE`}
+        subtitle="Review open customer service requests and accept a dispatch to begin travel and arrival PIN verification."
+        actions={
+          <button
+            type="button"
+            onClick={loadOpenJobs}
+            className="portal-btn portal-btn-secondary portal-btn-sm"
+            disabled={loading}
+          >
+            {loading ? 'Refreshing...' : 'Refresh Alerts'}
+          </button>
+        }
+      />
 
       {error && (
-        <div
-          style={{
-            padding: '0.85rem 1rem',
-            borderRadius: '8px',
-            backgroundColor: '#fef2f2',
-            border: '1px solid #fecaca',
-            color: '#991b1b',
-            marginBottom: '1rem',
-          }}
-        >
-          <strong>Dispatch Access Notice:</strong> {error}{' '}
-          <Link to="/electrician/availability" style={{ marginLeft: '8px', fontWeight: 600 }}>
-            Check Availability
-          </Link>{' '}
-          •{' '}
-          <Link to="/profile" style={{ fontWeight: 600 }}>
-            My Status
-          </Link>
+        <div className="portal-banner portal-banner-alert">
+          <div>
+            <strong>Dispatch Access Notice:</strong> {error}
+          </div>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <Link to="/electrician/availability" className="portal-btn portal-btn-secondary portal-btn-sm">
+              Check Availability
+            </Link>
+            <Link to="/profile" className="portal-btn portal-btn-primary portal-btn-sm">
+              My Status
+            </Link>
+          </div>
         </div>
       )}
 
       {loading ? (
-        <p>Loading nearby jobs...</p>
+        <div className="portal-card" style={{ padding: '2.5rem', textAlign: 'center', color: '#0b2545' }}>
+          Loading nearby open requests...
+        </div>
       ) : jobs.length === 0 ? (
-        <div className="no-jobs">No pending jobs available right now. Check back shortly.</div>
+        <div className="portal-card" style={{ padding: '2.5rem', textAlign: 'center', color: '#0b2545' }}>
+          <BellAlertIcon size={24} color="#0A192F" />
+          <p style={{ margin: '0.5rem 0 0 0', fontWeight: 600 }}>
+            No pending jobs available right now. Keep your status Online to receive dispatches.
+          </p>
+        </div>
       ) : (
-        <div className="job-alert-list">
+        <div className="portal-grid-2">
           {jobs.map((job) => (
-            <div key={job.jobId} className="job-alert-card">
-              <div className="job-alert-header">
-                <h2>{job.title || `${job.jobType} Request #${job.jobId}`}</h2>
-                <span className={job.isEmergency ? 'urgent-tag' : 'normal-tag'}>
-                  {job.isEmergency ? '🚨 Emergency SOS' : job.jobType || 'Standard'}
-                </span>
+            <div key={job.jobId} className="portal-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '0.9rem' }}>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                  <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: '#000000' }}>
+                    {job.title || `${job.jobType} Request #${job.jobId}`}
+                  </h2>
+                  <PortalStatusPill
+                    status={job.isEmergency ? 'Emergency' : 'Open'}
+                    label={job.isEmergency ? 'EMERGENCY SOS' : job.jobType || 'STANDARD'}
+                  />
+                </div>
+
+                <p style={{ margin: '0 0 0.75rem 0', fontSize: '0.84rem', color: '#060b14' }}>
+                  {job.description}
+                </p>
+
+                <div style={{ fontSize: '0.78rem', color: '#0b2545', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                  <div>
+                    <strong>Customer:</strong> {job.customerName || `Customer #${job.customerId}`}
+                    {job.customerAddress ? ` • ${job.customerAddress}` : ''}
+                  </div>
+                  <div>
+                    <strong>Coordinates:</strong> {job.locationLat?.toFixed(4)}, {job.locationLng?.toFixed(4)}
+                    {job.distanceKm != null ? ` (${job.distanceKm} km away)` : ''}
+                  </div>
+                </div>
               </div>
 
-              <p>{job.description}</p>
-              <p>
-                <strong>Customer:</strong> {job.customerName || `Customer #${job.customerId}`}
-                {job.customerAddress ? ` • ${job.customerAddress}` : ''}
-              </p>
-              <p>
-                <strong>Location Coordinates:</strong>{' '}
-                {job.locationLat?.toFixed(4)}, {job.locationLng?.toFixed(4)}
-              </p>
-
-              <button
-                className="primary-button"
-                style={{ background: '#087c55', color: '#fff', marginRight: '10px' }}
-                disabled={acceptingId === job.jobId}
-                onClick={() => handleAcceptJob(job.jobId)}
-              >
-                {acceptingId === job.jobId ? 'Accepting...' : '✓ Accept & Attend Job'}
-              </button>
+              <div>
+                <button
+                  type="button"
+                  className="portal-btn portal-btn-primary"
+                  disabled={acceptingId === job.jobId}
+                  onClick={() => handleAcceptJob(job.jobId)}
+                >
+                  <CheckIcon size={14} color="#FFFFFF" />
+                  <span>{acceptingId === job.jobId ? 'Accepting...' : 'Accept & Attend Job'}</span>
+                </button>
+              </div>
             </div>
           ))}
         </div>

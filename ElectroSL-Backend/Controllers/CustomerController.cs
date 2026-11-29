@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using ElectroSL_Backend.Data;
+using ElectroSL_Backend.DTOs.Job;
 using ElectroSL_Backend.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -29,33 +30,51 @@ public class CustomerController : ControllerBase
             return StatusCode(403, new { message = "You can only view your own customer jobs." });
         }
 
-        var jobs = await _context.Jobs
+        var jobEntities = await _context.Jobs
             .AsNoTracking()
+            .Include(j => j.Customer)
+            .Include(j => j.Electrician)
+                .ThenInclude(u => u!.ElectricianProfile)
+            .Include(j => j.Review)
+            .Include(j => j.PaymentTransaction)
+            .Include(j => j.JobUsedEquipments)
             .Where(j => j.CustomerId == customerId)
             .OrderByDescending(j => j.CreatedAt)
-            .Select(j => new
-            {
-                j.JobId,
-                j.CustomerId,
-                j.ElectricianId,
-                j.JobType,
-                j.Description,
-                j.LocationLat,
-                j.LocationLng,
-                j.IsEmergency,
-                j.Status,
-                j.CreatedAt,
-                j.AssignedAt,
-                j.CompletedAt,
-                j.AgreedLabourAmount,
-                HasReview = _context.Reviews.Any(r => r.JobId == j.JobId),
-                ElectricianName = j.ElectricianId.HasValue
-                    ? _context.Users.Where(u => u.UserId == j.ElectricianId.Value).Select(u => u.Name).FirstOrDefault()
-                    : null
-            })
             .ToListAsync();
 
+        var jobs = jobEntities
+            .Select(j => j.ToPortalDto(tokenUserId, role))
+            .ToList();
+
         return Ok(jobs);
+    }
+
+    [HttpGet("{customerId}/jobs/{jobId}")]
+    public async Task<IActionResult> GetCustomerJobById(int customerId, int jobId)
+    {
+        var tokenUserId = GetCurrentUserId();
+        var role = User.FindFirst(ClaimTypes.Role)?.Value ?? User.FindFirst("role")?.Value ?? string.Empty;
+        if (role != "Admin" && tokenUserId != customerId)
+        {
+            return StatusCode(403, new { message = "You can only view your own customer jobs." });
+        }
+
+        var jobEntity = await _context.Jobs
+            .AsNoTracking()
+            .Include(j => j.Customer)
+            .Include(j => j.Electrician)
+                .ThenInclude(u => u!.ElectricianProfile)
+            .Include(j => j.Review)
+            .Include(j => j.PaymentTransaction)
+            .Include(j => j.JobUsedEquipments)
+            .FirstOrDefaultAsync(j => j.CustomerId == customerId && j.JobId == jobId);
+
+        if (jobEntity == null)
+        {
+            return NotFound(new { message = $"Job #{jobId} was not found for this customer." });
+        }
+
+        return Ok(jobEntity.ToPortalDto(tokenUserId, role));
     }
 
     [HttpPost("{customerId}/review")]
@@ -131,7 +150,8 @@ public class CustomerController : ControllerBase
     private int GetCurrentUserId()
     {
         var idClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
-            ?? User.FindFirst("sub")?.Value;
+            ?? User.FindFirst("sub")?.Value
+            ?? User.FindFirst("userId")?.Value;
         return int.TryParse(idClaim, out int userId) ? userId : 0;
     }
 }

@@ -393,6 +393,9 @@ namespace ElectroSL_Backend.Migrations
                         .HasMaxLength(10)
                         .HasColumnType("varchar(10)");
 
+                    b.Property<DateTime?>("StartedAt")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -829,6 +832,60 @@ namespace ElectroSL_Backend.Migrations
                     b.ToTable("TechnicianPayoutRecords");
                 });
 
+            modelBuilder.Entity("ElectroSL_Backend.Models.TechnicianPayoutRequest", b =>
+                {
+                    b.Property<int>("PayoutRequestId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("PayoutRequestId"));
+
+                    b.Property<string>("AccountNumberMasked")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("BankName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<int>("ElectricianProfileId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Notes")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<DateTime>("RequestedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int?>("SettledPayoutRecordId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)")
+                        .HasDefaultValue("Pending");
+
+                    b.HasKey("PayoutRequestId");
+
+                    b.HasIndex("ElectricianProfileId");
+
+                    b.HasIndex("RequestedAtUtc");
+
+                    b.HasIndex("Status");
+
+                    b.ToTable("TechnicianPayoutRequests");
+                });
+
             modelBuilder.Entity("ElectroSL_Backend.Models.User", b =>
                 {
                     b.Property<int>("UserId")
@@ -1242,6 +1299,17 @@ namespace ElectroSL_Backend.Migrations
                     b.Navigation("ElectricianProfile");
 
                     b.Navigation("RecordedByAdmin");
+                });
+
+            modelBuilder.Entity("ElectroSL_Backend.Models.TechnicianPayoutRequest", b =>
+                {
+                    b.HasOne("ElectroSL_Backend.Models.ElectricianProfile", "ElectricianProfile")
+                        .WithMany()
+                        .HasForeignKey("ElectricianProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ElectricianProfile");
                 });
 
             modelBuilder.Entity("ElectroSL_Backend.Models.WalletTransaction", b =>
