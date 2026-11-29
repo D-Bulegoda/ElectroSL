@@ -3,6 +3,8 @@ import { getAuthSession } from '../services/authService';
 
 // Public & Hidden Auth Pages
 import Home from '../pages/Home/Home';
+import SafetyPolicy from '../pages/Home/SafetyPolicy';
+import TermsOfService from '../pages/Home/TermsOfService';
 import AdminLogin from '../pages/Admin/AdminLogin';
 
 // Protected Route Guard (Existing Admin Guard)
@@ -117,8 +119,10 @@ function AppRoutes() {
     <BrowserRouter>
       <UserProfileBadge />
       <Routes>
-        {/* Public Landing Page */}
+        {/* Public Landing & Policy Pages */}
         <Route path="/" element={<Home />} />
+        <Route path="/safety-policy" element={<SafetyPolicy />} />
+        <Route path="/terms-of-service" element={<TermsOfService />} />
 
         {/* Hidden Admin Login */}
         <Route path="/admin-portal/login" element={<AdminLogin />} />
