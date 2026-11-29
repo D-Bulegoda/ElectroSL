@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import adminService from '../../services/adminService';
 import { XIcon, RefreshCwIcon, CheckIcon, AlertTriangleIcon } from './AdminIcons';
 

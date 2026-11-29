@@ -7,6 +7,7 @@ const DocumentViewer = ({ isOpen, onClose, title, documentUrl, docType, document
   const effectiveDocType = docType || documentType;
   const [zoom, setZoom] = useState(1);
   const [blobUrl, setBlobUrl] = useState(null);
+  const [blobMimeType, setBlobMimeType] = useState('');
   const [isPdf, setIsPdf] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -36,6 +37,7 @@ const DocumentViewer = ({ isOpen, onClose, title, documentUrl, docType, document
         }
 
         setBlobUrl(currentBlobUrl);
+        setBlobMimeType(contentType || '');
         setIsPdf(
           contentType.toLowerCase().includes('pdf') ||
           Boolean(effectiveDocType && effectiveDocType.toLowerCase().includes('pdf'))
@@ -69,6 +71,15 @@ const DocumentViewer = ({ isOpen, onClose, title, documentUrl, docType, document
     }
     onClose();
   };
+
+  const downloadExt = isPdf
+    ? 'pdf'
+    : blobMimeType.toLowerCase().includes('jpeg') || blobMimeType.toLowerCase().includes('jpg')
+      ? 'jpg'
+      : 'png';
+  const resolvedDownloadName = fileName && /\.[a-z0-9]+$/i.test(fileName)
+    ? fileName
+    : `${fileName || 'document'}.${downloadExt}`;
 
   return (
     <Modal
@@ -151,7 +162,7 @@ const DocumentViewer = ({ isOpen, onClose, title, documentUrl, docType, document
               <>
                 <a
                   href={blobUrl}
-                  download={fileName || `document.${isPdf ? 'pdf' : 'png'}`}
+                  download={resolvedDownloadName}
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',

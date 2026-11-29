@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import adminService from '../../services/adminService';
 import { formatDateTime } from '../../utils/formattingHelpers';
@@ -41,7 +41,11 @@ export default function AdminDashboard() {
   };
 
   useEffect(() => {
-    fetchDashboardData();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) fetchDashboardData();
+    });
+    return () => { active = false; };
   }, []);
 
   // Compute Core Metrics

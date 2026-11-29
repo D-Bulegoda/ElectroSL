@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 
 export default function DigitalPortfolio() {
   const [projects, setProjects] = useState([]);

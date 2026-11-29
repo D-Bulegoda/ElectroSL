@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { fetchWithAuth } from '../../services/api';
 
 const formatCurrency = (val) => {
@@ -9,7 +9,7 @@ const formatCurrency = (val) => {
 export default function WalletAndEarnings() {
   const [wallet, setWallet] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
+  const [, setError] = useState(null);
 
   useEffect(() => {
     const loadWallet = async () => {

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { API_BASE_URL } from '../../services/api';
+import { saveAuthSession } from '../../services/authService';
 
 const FULL_NAME_REGEX = /^[A-Za-z]+(?:\s+[A-Za-z]+)*$/;
 const SINGLE_SPACE_NAME_REGEX = /^[A-Za-z]+(?: [A-Za-z]+)*$/;
@@ -269,6 +270,13 @@ export default function SignUpElectrician() {
       if (data.userId) {
         localStorage.setItem('electricianId', data.userId);
         localStorage.setItem('userId', data.userId);
+      }
+
+      if (data.token) {
+        saveAuthSession(data, {
+          phone: data.phone || fullPhone,
+          address: data.address || formData.address.trim(),
+        });
       }
 
       navigate('/electrician/simulator');

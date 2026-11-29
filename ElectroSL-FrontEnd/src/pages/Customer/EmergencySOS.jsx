@@ -1,40 +1,66 @@
-
-import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import LocationPicker from '../../components/maps/LocationPicker';
+import { fetchWithAuth } from '../../services/api';
+import { getAuthSession } from '../../services/authService';
 
 export default function EmergencySOS() {
+  const navigate = useNavigate();
+  const session = getAuthSession();
+
   const [emergencyType, setEmergencyType] = useState('');
   const [description, setDescription] = useState('');
-  const [contactNumber, setContactNumber] = useState('');
+  const [contactNumber, setContactNumber] = useState(session?.user?.phone || '');
   const [location, setLocation] = useState(null);
   const [message, setMessage] = useState('');
   const [confirmed, setConfirmed] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
     if (!location) {
+      setConfirmed(false);
       setMessage('Please select your emergency location.');
       return;
     }
 
-    setConfirmed(true);
-    setMessage(
-      'Emergency request details are ready. Backend dispatch integration is pending.'
-    );
+    const lat = Number(location.lat ?? location.latitude ?? 0);
+    const lng = Number(location.lng ?? location.longitude ?? 0);
 
-    console.log({
-      emergencyType,
-      description,
-      contactNumber,
-      location
-    });
+    setSubmitting(true);
+    setMessage('');
+
+    try {
+      const created = await fetchWithAuth('/job/create', {
+        method: 'POST',
+        body: JSON.stringify({
+          customerId: session?.user?.userId || 0,
+          title: `EMERGENCY: ${emergencyType}`,
+          category: emergencyType,
+          jobType: 'Maintenance',
+          description: `[EMERGENCY - ${emergencyType}] ${description.trim()}${contactNumber ? ` (Contact: ${contactNumber.trim()})` : ''}`,
+          locationLat: lat,
+          locationLng: lng,
+          isEmergency: true,
+        }),
+      });
+
+      setConfirmed(true);
+      setMessage(`Emergency SOS Job #${created.jobId} created! Redirecting to live tracking...`);
+      setTimeout(() => {
+        navigate('/customer/tracking', { state: { jobId: created.jobId } });
+      }, 900);
+    } catch (err) {
+      setConfirmed(false);
+      setMessage(err.message || 'Unable to dispatch emergency SOS request.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <div className="page-container emergency-page">
-
       <Link to="/customer/home" className="back-link">
         ← Back to Dashboard
       </Link>
@@ -49,7 +75,6 @@ export default function EmergencySOS() {
       </div>
 
       <form className="emergency-form" onSubmit={handleSubmit}>
-
         <section className="emergency-section">
           <h2>1. Emergency Type</h2>
 
@@ -122,18 +147,14 @@ export default function EmergencySOS() {
         </div>
 
         {message && (
-          <div className={confirmed ? 'emergency-success' : 'form-message'}>
+          <div className={`emergency-message ${confirmed ? 'success' : 'error'}`}>
             {message}
           </div>
         )}
 
-        <button
-          type="submit"
-          className="emergency-submit-button"
-        >
-          🚨 Submit Emergency Request
+        <button type="submit" className="emergency-submit-btn" disabled={submitting}>
+          {submitting ? 'Dispatching Emergency SOS...' : '🚨 Dispatch Emergency Electrician'}
         </button>
-
       </form>
     </div>
   );

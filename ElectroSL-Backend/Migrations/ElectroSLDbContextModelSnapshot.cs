@@ -844,6 +844,13 @@ namespace ElectroSL_Backend.Migrations
                         .HasColumnType("varchar(30)")
                         .HasDefaultValue("Active");
 
+                    b.Property<string>("Address")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(300)
+                        .HasColumnType("varchar(300)")
+                        .HasDefaultValue("");
+
                     b.Property<int>("ConcurrencyVersion")
                         .IsConcurrencyToken()
                         .ValueGeneratedOnAdd()
@@ -884,6 +891,10 @@ namespace ElectroSL_Backend.Migrations
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasColumnType("longtext");
+
+                    b.Property<string>("PermanentDistrict")
+                        .HasMaxLength(80)
+                        .HasColumnType("varchar(80)");
 
                     b.Property<string>("Phone")
                         .IsRequired()

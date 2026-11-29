@@ -13,6 +13,13 @@ public class User
     public string PasswordHash { get; set; } = string.Empty;
     public string Role { get; set; } = "Customer"; // Customer, Electrician, Admin
     public string Phone { get; set; } = string.Empty;
+
+    [MaxLength(300)]
+    public string Address { get; set; } = string.Empty;
+
+    [MaxLength(80)]
+    public string? PermanentDistrict { get; set; }
+
     public bool IsPhoneVerified { get; set; } = false;
     public string? OtpCodeHash { get; set; }
     public DateTime? OtpExpiryUtc { get; set; }

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import EquipmentPriceCatalog from './EquipmentPriceCatalog';
 import FlaggedEquipmentClaims from './FlaggedEquipmentClaims';
 import { TagIcon, ShieldAlertIcon } from '../../components/admin/AdminIcons';

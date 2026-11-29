@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { getAuthSession, logoutUser } from '../services/authService';
 import './UserProfileBadge.css';
@@ -35,7 +35,10 @@ function UserProfileBadge() {
       '/admin-portal/login',
     ].includes(location.pathname);
 
-    const isVisible = Boolean(session?.token && session?.user && !isAuthPage);
+    const isAdminRoute =
+      location.pathname === '/admin' || location.pathname.startsWith('/admin/');
+
+    const isVisible = Boolean(session?.token && session?.user && !isAuthPage && !isAdminRoute);
     document.body.classList.toggle('has-user-badge', isVisible);
 
     return () => {
@@ -63,7 +66,10 @@ function UserProfileBadge() {
     '/admin-portal/login',
   ].includes(location.pathname);
 
-  if (!session?.token || !session?.user || hideOnAuthRoutes) {
+  const isAdminRoute =
+    location.pathname === '/admin' || location.pathname.startsWith('/admin/');
+
+  if (!session?.token || !session?.user || hideOnAuthRoutes || isAdminRoute) {
     return null;
   }
 
@@ -116,8 +122,10 @@ function UserProfileBadge() {
               <span className={`user-badge-tag role-${roleKey}`}>{role}</span>
             </div>
             {user.email && <span className="user-badge-email">{user.email}</span>}
-            {user.permanentDistrict && (
-              <small className="user-badge-location">📍 {user.permanentDistrict}</small>
+            {(user.address || user.permanentDistrict) && (
+              <small className="user-badge-location">
+                📍 {user.address || user.permanentDistrict}
+              </small>
             )}
           </div>
 
@@ -132,6 +140,9 @@ function UserProfileBadge() {
                 </button>
                 <button type="button" onClick={() => goTo('/customer/tracking')}>
                   Live Job Tracking
+                </button>
+                <button type="button" onClick={() => goTo('/profile')}>
+                  My Profile
                 </button>
               </>
             )}
@@ -149,6 +160,9 @@ function UserProfileBadge() {
                 </button>
                 <button type="button" onClick={() => goTo('/electrician/wallet')}>
                   Wallet & Earnings
+                </button>
+                <button type="button" onClick={() => goTo('/profile')}>
+                  My Profile & Status
                 </button>
               </>
             )}

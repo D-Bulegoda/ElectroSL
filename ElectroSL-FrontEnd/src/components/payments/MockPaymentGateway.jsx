@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { getCheckoutSummary, processPayment } from "../../services/mockPaymentService";
 
 export default function MockPaymentGateway({ jobId = 1, onSuccess }) {
@@ -13,11 +13,7 @@ export default function MockPaymentGateway({ jobId = 1, onSuccess }) {
   const [error, setError] = useState("");
   const [receipt, setReceipt] = useState(null);
 
-  useEffect(() => {
-    loadSummary();
-  }, [jobId]);
-
-  const loadSummary = async () => {
+  const loadSummary = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
@@ -31,7 +27,15 @@ export default function MockPaymentGateway({ jobId = 1, onSuccess }) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [jobId]);
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) loadSummary();
+    });
+    return () => { active = false; };
+  }, [loadSummary]);
 
   const handlePayment = async (e) => {
     e.preventDefault();

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import adminService from '../../services/adminService';
 import { formatCurrency, formatDateTime } from '../../utils/formattingHelpers';
 import {
@@ -8,19 +8,17 @@ import {
   ArrowUpRightIcon,
   ArrowDownLeftIcon,
   DollarSignIcon,
-  SearchIcon,
   RefreshCwIcon,
   CheckIcon,
   XIcon,
   AlertTriangleIcon,
-  EyeIcon,
   FilterIcon,
   BriefcaseIcon
 } from '../../components/admin/AdminIcons';
 import StatsCard from '../../components/admin/StatsCard';
 import './admin.css';
 
-const MASKED_ACCOUNT_REGEX = /^[\*X]{3,}[0-9]{3,}$|^[0-9]{3,4}$|^\*{2,}[0-9]{3,4}$/;
+const MASKED_ACCOUNT_REGEX = /^[*X]{3,}[0-9]{3,}$|^[0-9]{3,4}$|^[*]{2,}[0-9]{3,4}$/;
 
 const AdminFinancialManagement = () => {
   // Navigation tabs
@@ -33,7 +31,7 @@ const AdminFinancialManagement = () => {
 
   // Global Approved Technicians Directory (for dropdowns)
   const [technicians, setTechnicians] = useState([]);
-  const [techLoading, setTechLoading] = useState(false);
+  const [, setTechLoading] = useState(false);
 
   // Transaction Ledger State
   const [ledgerItems, setLedgerItems] = useState([]);
@@ -179,24 +177,38 @@ const AdminFinancialManagement = () => {
 
   // Initial Load
   useEffect(() => {
-    fetchSummary();
-    fetchTechnicians();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      fetchSummary();
+      fetchTechnicians();
+    });
+    return () => { active = false; };
   }, [fetchSummary, fetchTechnicians]);
 
   // Tab change triggers
   useEffect(() => {
-    if (activeTab === 'ledger') {
-      fetchLedger(1);
-    } else if (activeTab === 'overview') {
-      fetchSummary();
-    }
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      if (activeTab === 'ledger') {
+        fetchLedger(1);
+      } else if (activeTab === 'overview') {
+        fetchSummary();
+      }
+    });
+    return () => { active = false; };
   }, [activeTab, fetchLedger, fetchSummary]);
 
   // When selected technician changes in wallet tab
   useEffect(() => {
-    if (selectedTechId) {
-      fetchTechnicianWallet(selectedTechId);
-    }
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active && selectedTechId) {
+        fetchTechnicianWallet(selectedTechId);
+      }
+    });
+    return () => { active = false; };
   }, [selectedTechId, fetchTechnicianWallet]);
 
   // ---------------------------------------------------------------------------
@@ -726,6 +738,7 @@ const AdminFinancialManagement = () => {
                 >
                   <option value="">All Transaction Types</option>
                   <option value="DigitalJobEarning">Digital Job Earning (+)</option>
+                  <option value="CashJobCommissionDebit">Cash Commission Debit (15%)</option>
                   <option value="PayoutDisbursed">Payout Disbursed (-)</option>
                   <option value="PayoutReversal">Payout Reversal (+)</option>
                   <option value="AdminAdjustmentCredit">Admin Credit Adjustment (+)</option>
@@ -742,11 +755,14 @@ const AdminFinancialManagement = () => {
                   onChange={(e) => setLedgerFilters({ ...ledgerFilters, electricianProfileId: e.target.value })}
                 >
                   <option value="">All Technicians</option>
-                  {technicians.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name || `Technician #${t.id}`}
-                    </option>
-                  ))}
+                  {technicians.map((t) => {
+                    const pid = t.profileId ?? t.id;
+                    return (
+                      <option key={pid} value={pid}>
+                        {t.name || `Technician #${pid}`}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
 
@@ -917,11 +933,14 @@ const AdminFinancialManagement = () => {
                   style={{ fontWeight: 600 }}
                 >
                   <option value="">-- Choose an Approved Technician --</option>
-                  {technicians.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} • Profile #{t.id} ({t.specialization || 'General'})
-                    </option>
-                  ))}
+                  {technicians.map((t) => {
+                    const pid = t.profileId ?? t.id;
+                    return (
+                      <option key={pid} value={pid}>
+                        {t.name} • Profile #{pid} ({t.specialization || 'General'})
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
 
@@ -1302,11 +1321,14 @@ const AdminFinancialManagement = () => {
                   required
                 >
                   <option value="">-- Select Technician --</option>
-                  {technicians.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} (Profile #{t.id})
-                    </option>
-                  ))}
+                  {technicians.map((t) => {
+                    const pid = t.profileId ?? t.id;
+                    return (
+                      <option key={pid} value={pid}>
+                        {t.name} (Profile #{pid})
+                      </option>
+                    );
+                  })}
                 </select>
                 {techWallet && payoutForm.electricianProfileId && (
                   <div style={{ marginTop: '0.4rem', fontSize: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
@@ -1510,11 +1532,14 @@ const AdminFinancialManagement = () => {
                   required
                 >
                   <option value="">-- Select Technician --</option>
-                  {technicians.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} (Profile #{t.id})
-                    </option>
-                  ))}
+                  {technicians.map((t) => {
+                    const pid = t.profileId ?? t.id;
+                    return (
+                      <option key={pid} value={pid}>
+                        {t.name} (Profile #{pid})
+                      </option>
+                    );
+                  })}
                 </select>
                 {techWallet && adjustmentForm.electricianProfileId && (
                   <div style={{ fontSize: '0.75rem', color: '#2563eb', fontWeight: 600, marginTop: '0.2rem' }}>

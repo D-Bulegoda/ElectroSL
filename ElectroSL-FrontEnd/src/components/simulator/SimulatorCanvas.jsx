@@ -1,4 +1,3 @@
-import React from 'react';
 // This will later use react-konva or react-dnd for drag and drop drawing
 
 const SimulatorCanvas = () => {

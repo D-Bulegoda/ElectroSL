@@ -1,8 +1,10 @@
+using System.Security.Claims;
 using ElectroSL_Backend.Data;
 using ElectroSL_Backend.DTOs.Auth;
 using ElectroSL_Backend.Models;
 using ElectroSL_Backend.Services.Interfaces;
 using ElectroSL_Backend.Utilities;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -141,16 +143,13 @@ public class AuthController : ControllerBase
             });
         }
 
-        var compactPhone = Regex.Replace((dto.Phone ?? string.Empty).Trim(), @"\s+", string.Empty);
-        var phoneMatch = Regex.Match(compactPhone, @"^(?:\+94|94)?(\d{9})$");
-        if (!phoneMatch.Success)
+        if (!PhoneNumberHelper.TryNormalizeSriLankaPhone(dto.Phone, out var normalizedPhone))
         {
             return BadRequest(new
             {
                 message = "Phone number must be +94 followed by 9 digits (e.g., +94771234567)."
             });
         }
-        var normalizedPhone = $"+94{phoneMatch.Groups[1].Value}";
 
         var additionalFiles = dto.AdditionalQualificationFiles?
             .Where(f => f != null)
@@ -231,6 +230,7 @@ public class AuthController : ControllerBase
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password),
             Role = "Electrician",
             Phone = normalizedPhone,
+            Address = dto.Address?.Trim() ?? string.Empty,
             CreatedAt = DateTime.UtcNow
         };
 
@@ -270,13 +270,20 @@ public class AuthController : ControllerBase
             await _context.SaveChangesAsync();
             await transaction.CommitAsync();
 
-            var response = new Dictionary<string, object>
+            var authPayload = _authService.CreateAuthResponse(user);
+            var response = new Dictionary<string, object?>
             {
                 ["success"] = true,
+                ["token"] = authPayload.Token,
+                ["role"] = authPayload.Role,
                 ["userId"] = user.UserId,
+                ["name"] = user.Name,
+                ["email"] = user.Email,
                 ["profileId"] = profile.ProfileId,
                 ["nicNumber"] = profile.NicNumber,
                 ["phone"] = user.Phone,
+                ["address"] = user.Address,
+                ["permanentDistrict"] = user.PermanentDistrict,
                 ["additionalQualificationCount"] = additionalStorageKeys.Count,
                 ["message"] =
                     "Electrician registration submitted successfully. Please verify your phone number. Your application is pending admin review."
@@ -343,5 +350,123 @@ public class AuthController : ControllerBase
             success = true,
             message = "OTP verified successfully."
         });
+    }
+
+    [Authorize]
+    [HttpGet("me")]
+    public async Task<IActionResult> GetCurrentProfile()
+    {
+        var userId = GetCurrentUserId();
+        if (userId <= 0)
+        {
+            return Unauthorized(new { message = "Invalid authentication session." });
+        }
+
+        var user = await _context.Users
+            .Include(u => u.ElectricianProfile)
+            .AsNoTracking()
+            .FirstOrDefaultAsync(u => u.UserId == userId);
+
+        if (user == null)
+        {
+            return NotFound(new { message = "User profile not found." });
+        }
+
+        return Ok(MapProfilePayload(user));
+    }
+
+    [Authorize]
+    [HttpPut("profile")]
+    public async Task<IActionResult> UpdateCurrentProfile([FromBody] UpdateUserProfileDto dto)
+    {
+        if (dto == null || !ModelState.IsValid)
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        var userId = GetCurrentUserId();
+        if (userId <= 0)
+        {
+            return Unauthorized(new { message = "Invalid authentication session." });
+        }
+
+        var user = await _context.Users
+            .Include(u => u.ElectricianProfile)
+            .FirstOrDefaultAsync(u => u.UserId == userId);
+
+        if (user == null)
+        {
+            return NotFound(new { message = "User profile not found." });
+        }
+
+        var normalizedEmail = dto.Email.Trim().ToLowerInvariant();
+        var emailTaken = await _context.Users
+            .AnyAsync(u => u.UserId != userId && u.Email.ToLower() == normalizedEmail);
+
+        if (emailTaken)
+        {
+            return Conflict(new { message = "Another account is already using this email address." });
+        }
+
+        if (!PhoneNumberHelper.TryNormalizeSriLankaPhone(dto.Phone, out var normalizedPhone))
+        {
+            return BadRequest(new { message = "Phone number must be +94 followed by 9 digits (e.g., +94771234567)." });
+        }
+
+        user.Name = dto.Name.Trim();
+        user.Email = normalizedEmail;
+        user.Phone = normalizedPhone;
+        user.Address = dto.Address?.Trim() ?? string.Empty;
+        user.PermanentDistrict = string.IsNullOrWhiteSpace(dto.PermanentDistrict)
+            ? null
+            : dto.PermanentDistrict.Trim();
+        user.ConcurrencyVersion++;
+
+        if (user.ElectricianProfile != null && !string.IsNullOrWhiteSpace(dto.Specialization))
+        {
+            user.ElectricianProfile.Specialization = dto.Specialization.Trim();
+        }
+
+        await _context.SaveChangesAsync();
+
+        var authPayload = _authService.CreateAuthResponse(user);
+        return Ok(new
+        {
+            message = "Profile updated and synchronized successfully.",
+            auth = authPayload,
+            profile = MapProfilePayload(user)
+        });
+    }
+
+    private static object MapProfilePayload(User user)
+    {
+        return new
+        {
+            userId = user.UserId,
+            name = user.Name,
+            email = user.Email,
+            phone = user.Phone,
+            address = user.Address,
+            permanentDistrict = user.PermanentDistrict,
+            role = user.Role,
+            accountStatus = user.AccountStatus,
+            isActive = user.IsActive,
+            suspensionReason = user.SuspensionReason,
+            electricianProfileId = user.ElectricianProfile?.ProfileId,
+            specialization = user.ElectricianProfile?.Specialization,
+            nicNumber = user.ElectricianProfile?.NicNumber,
+            verificationStatus = user.ElectricianProfile?.VerificationStatus,
+            isApprovedByAdmin = user.ElectricianProfile?.IsApprovedByAdmin,
+            rejectionReason = user.ElectricianProfile?.RejectionReason,
+            technicalSkillRating = user.ElectricianProfile?.TechnicalSkillRating,
+            technicalSkillAssessmentNote = user.ElectricianProfile?.TechnicalSkillAssessmentNote
+        };
+    }
+
+    private int GetCurrentUserId()
+    {
+        var idClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+            ?? User.FindFirst("sub")?.Value;
+        return int.TryParse(idClaim, out var userId) ? userId : 0;
     }
 }

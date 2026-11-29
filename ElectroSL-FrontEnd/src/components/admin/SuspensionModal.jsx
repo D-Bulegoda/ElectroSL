@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { XIcon, ShieldAlertIcon } from './AdminIcons';
 
 export default function SuspensionModal({ user, onClose, onConfirm, submitting }) {

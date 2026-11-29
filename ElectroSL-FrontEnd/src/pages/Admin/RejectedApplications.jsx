@@ -1,12 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import adminService from '../../services/adminService';
 import StatusBadge from '../../components/admin/StatusBadge';
-import { formatDateTime } from '../../utils/formattingHelpers';
 import {
   SearchIcon,
-  RefreshCwIcon,
-  EyeIcon
+  RefreshCwIcon
 } from '../../components/admin/AdminIcons';
 
 const RejectedApplications = ({ onSelectApplication }) => {
@@ -31,7 +29,11 @@ const RejectedApplications = ({ onSelectApplication }) => {
   };
 
   useEffect(() => {
-    fetchRejected();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) fetchRejected();
+    });
+    return () => { active = false; };
   }, []);
 
   const filtered = applications.filter((app) => {

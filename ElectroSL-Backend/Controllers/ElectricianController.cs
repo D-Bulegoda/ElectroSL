@@ -28,6 +28,7 @@ public class ElectricianController : ControllerBase
     public async Task<IActionResult> GetStatus(int id)
     {
         var profile = await _context.ElectricianProfiles
+            .Include(p => p.User)
             .FirstOrDefaultAsync(p => p.UserId == id || p.ProfileId == id);
 
         if (profile == null)
@@ -44,6 +45,13 @@ public class ElectricianController : ControllerBase
         {
             profileId = profile.ProfileId,
             userId = profile.UserId,
+            name = profile.User?.Name ?? string.Empty,
+            email = profile.User?.Email ?? string.Empty,
+            phone = profile.User?.Phone ?? string.Empty,
+            address = profile.User?.Address ?? string.Empty,
+            accountStatus = profile.User?.AccountStatus ?? "Active",
+            isActive = profile.User?.IsActive ?? true,
+            suspensionReason = profile.User?.SuspensionReason,
             specialization = profile.Specialization,
             verificationStatus = profile.VerificationStatus,
             isApproved = profile.IsApprovedByAdmin,
@@ -89,6 +97,8 @@ public class ElectricianController : ControllerBase
             name = profile.User?.Name ?? "Technician",
             email = profile.User?.Email ?? string.Empty,
             phone = profile.User?.Phone ?? string.Empty,
+            address = profile.User?.Address ?? string.Empty,
+            accountStatus = profile.User?.AccountStatus ?? "Active",
             specialization = profile.Specialization,
             verificationStatus = profile.VerificationStatus,
             isApproved = profile.IsApprovedByAdmin,

@@ -1,5 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Stage, Layer, Rect, Circle, Line, Text, Group } from 'react-konva';
+import { useNavigate } from 'react-router-dom';
+import { API_BASE_URL } from '../../services/api';
+import { getAuthSession } from '../../services/authService';
 import './CircuitSimulator.css';
 
 const GRID_SIZE = 28;
@@ -234,8 +237,11 @@ const LEVELS = {
 };
 
 export default function CircuitSimulator() {
-  const [electricianId] = useState(() =>
-  Number(localStorage.getItem('electricianId') || localStorage.getItem('userId') || 1));
+  const navigate = useNavigate();
+  const [electricianId] = useState(() => {
+    const sessionUserId = getAuthSession()?.user?.userId;
+    return Number(sessionUserId || localStorage.getItem('electricianId') || localStorage.getItem('userId') || 1);
+  });
   const [isVerifiedProfile, setIsVerifiedProfile] = useState(false);
   const [checkingVerification, setCheckingVerification] = useState(true);
 
@@ -337,9 +343,12 @@ export default function CircuitSimulator() {
   }, [checkingVerification, isVerifiedProfile, isAssessmentFinished, isTimeExpired, currentTaskIndex]);
 
   useEffect(() => {
+    let active = true;
+
     async function checkVerificationStatus() {
       try {
-        const res = await fetch(`http://localhost:5192/api/ElectricianProfile/status/${electricianId}`);
+        const res = await fetch(`${API_BASE_URL}/ElectricianProfile/status/${electricianId}`);
+        if (!active) return;
         if (res.ok) {
           const data = await res.json();
           if (data.hasUploadedCertificates || data.verificationStatus === 'Approved') {
@@ -349,25 +358,29 @@ export default function CircuitSimulator() {
           setIsVerifiedProfile(true);
         }
       } catch {
-        setIsVerifiedProfile(true);
+        if (active) setIsVerifiedProfile(true);
       } finally {
-        setCheckingVerification(false);
+        if (active) setCheckingVerification(false);
       }
     }
 
     const randomTwo = [...PRELIMINARY_TASKS].sort(() => Math.random() - 0.5).slice(0, 2);
     const fullQueue = [...randomTwo, FINAL_MECHSIM_TASK];
 
-    setTaskQueue(fullQueue);
-    setAssignedTask(fullQueue[0]);
-    setLevel(fullQueue[0].level);
-    setTimeLeft(fullQueue[0].timeLimitSeconds);
-    setStatus({
-      type: 'info',
-      text: `Task 1 of ${fullQueue.length}: Complete the wiring before the timer runs out!`,
+    Promise.resolve().then(() => {
+      if (!active) return;
+      setTaskQueue(fullQueue);
+      setAssignedTask(fullQueue[0]);
+      setLevel(fullQueue[0].level);
+      setTimeLeft(fullQueue[0].timeLimitSeconds);
+      setStatus({
+        type: 'info',
+        text: `Task 1 of ${fullQueue.length}: Complete the wiring before the timer runs out!`,
+      });
     });
 
     checkVerificationStatus();
+    return () => { active = false; };
   }, [electricianId]);
 
   const currentLevel = LEVELS[level];
@@ -381,17 +394,13 @@ export default function CircuitSimulator() {
     return () => clearInterval(timer);
   }, [activeLoads]);
 
-  useEffect(() => {
-    runPhysicsSimulation();
-  }, [wires, cuMainOn, extMcbOn, sw1On, sw2Pos, gang1On, gang2On, level, tabSwitchWarnings]);
-
   const normalizeNode = (id) => {
     if (id.startsWith('BLK_L')) return 'BLK_L';
     if (id.startsWith('BLK_N')) return 'BLK_N';
     return id;
   };
 
-  const runPhysicsSimulation = () => {
+  const runPhysicsSimulation = useCallback(() => {
     if (!cuMainOn) {
       setActiveLoads({});
       setWattage(0);
@@ -538,7 +547,15 @@ export default function CircuitSimulator() {
           ? `✅ CIRCUIT LIVE (${totalW} W | ${(totalW / 230).toFixed(1)} A)! Score: ${rawScore}/100. Click "Next Task ➔" before time expires.`
           : `⚡ Power ON (${totalW} W). Connections: ${matched}/${assignedTask.requiredWires.length} | Current Score: ${rawScore}/100.`,
     });
-  };
+  }, [assignedTask.requiredWires, cuMainOn, extMcbOn, gang1On, gang2On, level, sw1On, sw2Pos, tabSwitchWarnings, wires]);
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) runPhysicsSimulation();
+    });
+    return () => { active = false; };
+  }, [runPhysicsSimulation]);
 
   const handleTerminalClick = (terminal, e) => {
     if (e) e.cancelBubble = true;
@@ -690,12 +707,12 @@ export default function CircuitSimulator() {
     }
   };
 
- const handleSubmitFinalScore = async (finalAverageScore) => {
+  const handleSubmitFinalScore = async (finalAverageScore) => {
     setIsSubmitting(true);
     const totalTimeTaken = taskResults.reduce((sum, r) => sum + (r.timeUsedSeconds || 0), 0);
 
     try {
-      const response = await fetch('http://localhost:5192/api/Simulator/evaluate', {
+      const response = await fetch(`${API_BASE_URL}/Simulator/evaluate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -714,6 +731,7 @@ export default function CircuitSimulator() {
       });
       if (response.ok) {
         alert(`🎉 Overall Score (${finalAverageScore}/100) saved to your Electrician Profile!`);
+        navigate('/electrician/dashboard');
       } else {
         alert('Score calculated, but server returned an error.');
       }

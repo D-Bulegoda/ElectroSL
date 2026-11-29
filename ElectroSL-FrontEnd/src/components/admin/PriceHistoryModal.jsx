@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Modal from '../common/Modal';
 import adminService from '../../services/adminService';
 import { formatCurrency, formatDateTime } from '../../utils/formattingHelpers';
@@ -8,20 +8,13 @@ const PriceHistoryModal = ({ isOpen, onClose, item }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  useEffect(() => {
-    if (isOpen && item) {
-      loadHistory();
-    } else {
-      setHistory([]);
-      setError(null);
-    }
-  }, [isOpen, item]);
-
-  const loadHistory = async () => {
+  const itemId = item?.itemId;
+  const loadHistory = useCallback(async () => {
+    if (!itemId) return;
     try {
       setLoading(true);
       setError(null);
-      const data = await adminService.getCatalogPriceHistory(item.itemId);
+      const data = await adminService.getCatalogPriceHistory(itemId);
       setHistory(data || []);
     } catch (err) {
       console.error('Failed to load price history:', err);
@@ -29,7 +22,21 @@ const PriceHistoryModal = ({ isOpen, onClose, item }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [itemId]);
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      if (isOpen && item) {
+        loadHistory();
+      } else {
+        setHistory([]);
+        setError(null);
+      }
+    });
+    return () => { active = false; };
+  }, [isOpen, item, loadHistory]);
 
   if (!isOpen || !item) return null;
 

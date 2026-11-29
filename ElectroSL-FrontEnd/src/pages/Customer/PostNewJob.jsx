@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import LocationPicker from '../../components/maps/LocationPicker';
@@ -22,8 +22,8 @@ export default function PostNewJob() {
   });
 
   const [location, setLocation] = useState(null);
-  const [image, setImage] = useState(null);
-  const [audio, setAudio] = useState(null);
+  const [, setImage] = useState(null);
+  const [, setAudio] = useState(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);

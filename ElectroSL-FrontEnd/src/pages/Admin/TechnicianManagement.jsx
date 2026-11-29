@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import adminService from '../../services/adminService';
 import StatusBadge from '../../components/admin/StatusBadge';
@@ -7,7 +7,6 @@ import RejectionModal from '../../components/admin/RejectionModal';
 import TechnicianApprovalModal from '../../components/admin/TechnicianApprovalModal';
 import UpdateSkillRatingModal from '../../components/admin/UpdateSkillRatingModal';
 import ApplicationDetail from './ApplicationDetail';
-import { formatDateTime } from '../../utils/formattingHelpers';
 import {
   UsersCheckIcon,
   ClipboardCheckIcon,
@@ -16,8 +15,7 @@ import {
   RefreshCwIcon,
   EyeIcon,
   CheckIcon,
-  XIcon,
-  ShieldAlertIcon
+  XIcon
 } from '../../components/admin/AdminIcons';
 
 export default function TechnicianManagement({ defaultTab = 'pending' }) {
@@ -44,7 +42,7 @@ export default function TechnicianManagement({ defaultTab = 'pending' }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Load data for the active tab
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
@@ -71,13 +69,40 @@ export default function TechnicianManagement({ defaultTab = 'pending' }) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [activeTab]);
 
   useEffect(() => {
-    if (!selectedProfileId) {
-      fetchData();
-    }
-  }, [activeTab, selectedProfileId]);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        setSelectedProfileId(id ? parseInt(id, 10) : null);
+      }
+    });
+    return () => { active = false; };
+  }, [id]);
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      setActiveTab(defaultTab);
+      if (!id) {
+        setSelectedProfileId(null);
+      }
+      setActionMessage(null);
+    });
+    return () => { active = false; };
+  }, [defaultTab, id]);
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active && !selectedProfileId) {
+        fetchData();
+      }
+    });
+    return () => { active = false; };
+  }, [activeTab, selectedProfileId, fetchData]);
 
   const handleTabChange = (tab) => {
     setActiveTab(tab);
@@ -153,11 +178,11 @@ export default function TechnicianManagement({ defaultTab = 'pending' }) {
         profileId={selectedProfileId}
         onBack={() => {
           setSelectedProfileId(null);
+          fetchData();
           // If navigated directly via /admin/applications/:id, return to /admin/technicians
           if (id) navigate('/admin/technicians');
         }}
         onStatusUpdated={() => {
-          setSelectedProfileId(null);
           fetchData();
         }}
       />
@@ -377,7 +402,7 @@ export default function TechnicianManagement({ defaultTab = 'pending' }) {
                     </span>
                   </td>
                   <td>
-                    {tech.hasNvqCertificate ? (
+                    {(tech.hasNvqCertificate ?? Boolean(tech.nvqCertificateUrl)) ? (
                       <button
                         type="button"
                         onClick={() => openDoc(tech.profileId, 'nvq', `NVQ Certificate - ${tech.name}`)}
@@ -392,7 +417,7 @@ export default function TechnicianManagement({ defaultTab = 'pending' }) {
                     )}
                   </td>
                   <td>
-                    {tech.hasNicDocument ? (
+                    {(tech.hasNicDocument ?? Boolean(tech.nicDocumentUrl)) ? (
                       <button
                         type="button"
                         onClick={() => openDoc(tech.profileId, 'nic', `NIC Document - ${tech.name}`)}
@@ -512,7 +537,7 @@ export default function TechnicianManagement({ defaultTab = 'pending' }) {
         isOpen={rejectModal.isOpen}
         onClose={() => setRejectModal({ isOpen: false, profileId: null, name: '' })}
         onConfirm={handleRejectConfirm}
-        applicantName={rejectModal.name}
+        technicianName={rejectModal.name}
         isSubmitting={isSubmitting}
       />
 

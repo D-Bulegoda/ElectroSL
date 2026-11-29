@@ -78,7 +78,8 @@ public class AdminController : ControllerBase
             return NotFound(new { message = $"Document type '{docType}' is not attached to this profile." });
         }
 
-        var result = _documentStorageService.GetDocumentStream(storageKey);
+        var result = _documentStorageService.GetDocumentStream(storageKey)
+            ?? _mediaStorageService.GetProtectedFileStream(storageKey);
         if (result == null)
         {
             return NotFound(new { message = $"The {docType.ToUpper()} document file could not be found in secure storage." });

@@ -1,15 +1,13 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import adminService from '../../services/adminService';
 import { formatDateTime } from '../../utils/formattingHelpers';
 import {
   HistoryIcon,
-  SearchIcon,
   RefreshCwIcon,
   FilterIcon,
   EyeIcon,
   XIcon,
-  AlertTriangleIcon,
-  CheckIcon
+  AlertTriangleIcon
 } from '../../components/admin/AdminIcons';
 import './admin.css';
 
@@ -75,7 +73,11 @@ const AdminAuditLogs = () => {
   }, [pagination.pageSize, filters]);
 
   useEffect(() => {
-    fetchAuditLogs(1);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) fetchAuditLogs(1);
+    });
+    return () => { active = false; };
   }, [fetchAuditLogs]);
 
   const handleResetFilters = () => {
@@ -405,10 +407,10 @@ const AdminAuditLogs = () => {
                   </td>
                   <td>
                     <div style={{ fontWeight: 600, color: '#0f172a' }}>
-                      {log.AdminName || `Admin #${log.AdminUserId}`}
+                      {log.adminName || log.AdminName || `Admin #${log.adminUserId ?? log.AdminUserId}`}
                     </div>
                     <div style={{ fontSize: '0.7rem', color: '#64748b' }}>
-                      {log.AdminEmail || `User ID: ${log.AdminUserId}`}
+                      {log.adminEmail || log.AdminEmail || `User ID: ${log.adminUserId ?? log.AdminUserId}`}
                     </div>
                   </td>
                   <td>

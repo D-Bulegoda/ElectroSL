@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getAuthSession } from '../../services/authService';
 import { fetchWithAuth } from '../../services/api';
@@ -48,7 +48,11 @@ export default function CustomerHome() {
   }, [customerId]);
 
   useEffect(() => {
-    loadMyJobs();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) loadMyJobs();
+    });
+    return () => { active = false; };
   }, [loadMyJobs]);
 
   const formatCount = (num) => String(num).padStart(2, '0');

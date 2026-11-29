@@ -1,29 +1,32 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import adminService from '../../services/adminService';
 import StatusBadge from '../../components/admin/StatusBadge';
 import DocumentViewer from '../../components/admin/DocumentViewer';
 import RejectionModal from '../../components/admin/RejectionModal';
+import TechnicianApprovalModal from '../../components/admin/TechnicianApprovalModal';
+import SimulatorOverrideModal from '../../components/admin/SimulatorOverrideModal';
 import { formatDateTime } from '../../utils/formattingHelpers';
 import {
   SearchIcon,
   RefreshCwIcon,
   EyeIcon,
   FileTextIcon,
-  CheckIcon,
-  XIcon
+  CheckIcon
 } from '../../components/admin/AdminIcons';
 
 const TechnicianApprovals = ({ onSelectApplication }) => {
   const navigate = useNavigate();
   const [applications, setApplications] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [, setError] = useState(null);
   const [search, setSearch] = useState('');
 
   // Modals state
   const [docModal, setDocModal] = useState({ isOpen: false, url: '', type: '', title: '' });
   const [rejectModal, setRejectModal] = useState({ isOpen: false, profileId: null, name: '' });
+  const [approveModal, setApproveModal] = useState({ isOpen: false, profileId: null, name: '' });
+  const [overrideModal, setOverrideModal] = useState({ isOpen: false, profileId: null, name: '' });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [actionMessage, setActionMessage] = useState(null);
 
@@ -42,21 +45,44 @@ const TechnicianApprovals = ({ onSelectApplication }) => {
   };
 
   useEffect(() => {
-    fetchPending();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) fetchPending();
+    });
+    return () => { active = false; };
   }, []);
 
-  const handleApprove = async (profileId, name) => {
-    if (!window.confirm(`Confirm accreditation approval for ${name}? This permits them to bid on jobs.`)) {
-      return;
+  const handleApprove = (profileId, name, simulatorPassed) => {
+    if (simulatorPassed) {
+      setApproveModal({ isOpen: true, profileId, name });
+    } else {
+      setOverrideModal({ isOpen: true, profileId, name });
     }
+  };
 
+  const handleApprovalConfirm = async ({ technicalSkillRating, assessmentNote }) => {
     try {
       setIsSubmitting(true);
-      await adminService.approveApplication(profileId);
-      setActionMessage({ type: 'success', text: `Technician ${name} has been approved successfully.` });
+      await adminService.approveApplication(approveModal.profileId, { technicalSkillRating, assessmentNote });
+      setActionMessage({ type: 'success', text: `Technician ${approveModal.name} has been approved with Technical Skill Level ${technicalSkillRating}/5.` });
+      setApproveModal({ isOpen: false, profileId: null, name: '' });
       fetchPending();
     } catch (err) {
       setActionMessage({ type: 'error', text: err.message || 'Approval failed. Verify prerequisites.' });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleOverrideConfirm = async (explanation, payload) => {
+    try {
+      setIsSubmitting(true);
+      await adminService.approveWithOverride(overrideModal.profileId, explanation, payload);
+      setActionMessage({ type: 'success', text: `Simulator override granted. Technician ${overrideModal.name} approved with Technical Skill Level ${payload?.technicalSkillRating || 3}/5.` });
+      setOverrideModal({ isOpen: false, profileId: null, name: '' });
+      fetchPending();
+    } catch (err) {
+      setActionMessage({ type: 'error', text: err.message || 'Override approval failed.' });
     } finally {
       setIsSubmitting(false);
     }
@@ -293,7 +319,7 @@ const TechnicianApprovals = ({ onSelectApplication }) => {
                       <button
                         type="button"
                         disabled={isSubmitting}
-                        onClick={() => handleApprove(app.profileId, app.name)}
+                        onClick={() => handleApprove(app.profileId, app.name, app.simulatorPassed)}
                         className="admin-btn admin-btn-success admin-btn-sm"
                       >
                         Approve
@@ -332,6 +358,24 @@ const TechnicianApprovals = ({ onSelectApplication }) => {
         onClose={() => setRejectModal({ isOpen: false, profileId: null, name: '' })}
         onConfirm={handleRejectConfirm}
         technicianName={rejectModal.name}
+        isSubmitting={isSubmitting}
+      />
+
+      {/* Technician Approval & Skill Rating Modal */}
+      <TechnicianApprovalModal
+        isOpen={approveModal.isOpen}
+        onClose={() => setApproveModal({ isOpen: false, profileId: null, name: '' })}
+        onConfirm={handleApprovalConfirm}
+        technicianName={approveModal.name}
+        isSubmitting={isSubmitting}
+      />
+
+      {/* Simulator Override Modal */}
+      <SimulatorOverrideModal
+        isOpen={overrideModal.isOpen}
+        onClose={() => setOverrideModal({ isOpen: false, profileId: null, name: '' })}
+        onConfirm={handleOverrideConfirm}
+        technicianName={overrideModal.name}
         isSubmitting={isSubmitting}
       />
     </div>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import Modal from '../common/Modal';
 
 const SKILL_LEVEL_LABELS = {
@@ -24,11 +24,16 @@ const UpdateSkillRatingModal = ({
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (isOpen) {
-      setRating(currentRating || 0);
-      setAssessmentNote(currentNote || '');
-      setError('');
-    }
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      if (isOpen) {
+        setRating(currentRating || 0);
+        setAssessmentNote(currentNote || '');
+        setError('');
+      }
+    });
+    return () => { active = false; };
   }, [isOpen, currentRating, currentNote]);
 
   const activeRating = hoverRating || rating;

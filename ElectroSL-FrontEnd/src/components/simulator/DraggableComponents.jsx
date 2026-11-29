@@ -1,4 +1,3 @@
-import React from 'react';
 
 const DraggableComponents = () => {
   const components = ['16A MCB', 'Two-Way Switch', '13A Socket', 'Earth Wire', 'Live Wire'];
