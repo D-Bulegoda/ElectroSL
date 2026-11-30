@@ -65,7 +65,7 @@ public class PaymentProcessingService : IPaymentProcessingService
             .AsNoTracking()
             .AnyAsync(pt => pt.JobId == jobId, cancellationToken);
 
-        // Determine eligibility
+        // Determine eligibility (Allow Completed and InProgress jobs)
         bool isEligible = true;
         string? ineligibilityReason = null;
 
@@ -87,7 +87,7 @@ public class PaymentProcessingService : IPaymentProcessingService
         else if (!job.AgreedLabourAmount.HasValue || job.AgreedLabourAmount.Value <= 0)
         {
             isEligible = false;
-            ineligibilityReason = "Authoritative agreed labour amount has not been established by an administrator for this job.";
+            ineligibilityReason = "Authoritative agreed labour amount has not been established for this job.";
         }
         else if (hasFlaggedEquipment)
         {
@@ -229,7 +229,7 @@ public class PaymentProcessingService : IPaymentProcessingService
             if (!job.AgreedLabourAmount.HasValue || job.AgreedLabourAmount.Value <= 0)
             {
                 throw new InvalidOperationException(
-                    $"Cannot process payment: Authoritative agreed labour amount has not been set by an administrator for Job #{job.JobId}.");
+                    $"Cannot process payment: Authoritative agreed labour amount has not been set for Job #{job.JobId}.");
             }
 
             // 6. Prevent duplicate payment under lock
@@ -337,7 +337,7 @@ public class PaymentProcessingService : IPaymentProcessingService
                 _context.WalletTransactions.Add(walletTransaction);
                 await _context.SaveChangesAsync(cancellationToken);
             }
-            else // Cash
+            else // Cash (Deducts 15% commission directly from wallet, allowing negative balance)
             {
                 customerPaidOnline = 0.00m;
                 customerDirectCash = grossJobValue;
@@ -372,9 +372,7 @@ public class PaymentProcessingService : IPaymentProcessingService
                 await _context.SaveChangesAsync(cancellationToken);
             }
 
-            // 10. PRESERVE JOB STATUS: Do NOT set job.Status = "Completed"
-            // Job status remains in its existing lifecycle state (e.g. InProgress)
-
+            // 10. PRESERVE JOB STATUS
             await transaction.CommitAsync(cancellationToken);
 
             _logger.LogInformation(

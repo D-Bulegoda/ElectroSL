@@ -4,6 +4,7 @@ using ElectroSL_Backend.Data;
 using ElectroSL_Backend.DTOs.Job;
 using ElectroSL_Backend.Models;
 using ElectroSL_Backend.Services;
+using ElectroSL_Backend.Services.Implementations;
 using ElectroSL_Backend.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -19,17 +20,20 @@ public class JobController : ControllerBase
     private readonly IDocumentStorageService _documentStorageService;
     private readonly INotificationService _notificationService;
     private readonly ElectroSLDbContext _context;
+    private readonly JobPricingService _pricingService;
 
     public JobController(
         IJobService jobService,
         IDocumentStorageService documentStorageService,
         INotificationService notificationService,
-        ElectroSLDbContext context)
+        ElectroSLDbContext context,
+        JobPricingService pricingService)
     {
         _jobService = jobService;
         _documentStorageService = documentStorageService;
         _notificationService = notificationService;
         _context = context;
+        _pricingService = pricingService;
     }
 
     // 1. Customer creates a new job (direct open dispatch, no bidding)
@@ -425,7 +429,7 @@ public class JobController : ControllerBase
         });
     }
 
-    // 3c. Mark job Completed (by assigned Electrician or owning Customer)
+    // 3c. Mark job Completed (by assigned Electrician or owning Customer) & auto-calculate labour fee
     [Authorize]
     [HttpPost("{jobId}/complete")]
     public async Task<IActionResult> CompleteJob(int jobId)
@@ -449,7 +453,14 @@ public class JobController : ControllerBase
 
         if (job.Status == "Completed")
         {
-            return Ok(new { message = "Job is already marked Completed.", jobId = job.JobId, status = job.Status, completedAt = job.CompletedAt });
+            return Ok(new
+            {
+                message = "Job is already marked Completed.",
+                jobId = job.JobId,
+                status = job.Status,
+                completedAt = job.CompletedAt,
+                agreedLabourAmount = job.AgreedLabourAmount
+            });
         }
 
         if (job.Status != "InProgress" && job.Status != "Assigned" && job.Status != "Accepted")
@@ -457,9 +468,33 @@ public class JobController : ControllerBase
             return Conflict(new { message = $"Job #{jobId} in '{job.Status}' status cannot be marked completed." });
         }
 
+        var workEnd = DateTime.UtcNow;
         job.Status = "Completed";
-        job.CompletedAt = DateTime.UtcNow;
+        job.CompletedAt = workEnd;
         job.ConcurrencyVersion++;
+
+        // Auto-generate AgreedLabourAmount if not already set manually by an admin
+        if (!job.AgreedLabourAmount.HasValue || job.AgreedLabourAmount.Value <= 0)
+        {
+            ElectricianProfile? elecProfile = null;
+            if (job.ElectricianId.HasValue)
+            {
+                elecProfile = await _context.ElectricianProfiles
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(p => p.UserId == job.ElectricianId.Value);
+            }
+
+            var workStart = job.StartedAt ?? job.AssignedAt ?? job.CreatedAt;
+            var (autoFee, breakdownNotes) = _pricingService.CalculateAutoLabourFee(
+                job,
+                elecProfile,
+                workStart,
+                workEnd);
+
+            job.AgreedLabourAmount = autoFee;
+            job.AgreedLabourAmountSetAtUtc = workEnd;
+            job.AgreedLabourNotes = breakdownNotes;
+        }
 
         await _context.SaveChangesAsync();
 
@@ -475,7 +510,9 @@ public class JobController : ControllerBase
             message = $"Job #{jobId} marked Completed.",
             jobId = job.JobId,
             status = job.Status,
-            completedAt = job.CompletedAt
+            completedAt = job.CompletedAt,
+            agreedLabourAmount = job.AgreedLabourAmount,
+            breakdownNotes = job.AgreedLabourNotes
         });
     }
 
