@@ -1,5 +1,11 @@
 // Base API configuration for ElectroSL Backend
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5192/api';
+const rawApiBase = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5192/api').replace(/\/+$/, '');
+export const API_BASE_URL = rawApiBase;
+export const API_ORIGIN = rawApiBase.endsWith('/api')
+  ? rawApiBase.slice(0, -4)
+  : rawApiBase.startsWith('/')
+  ? ''
+  : rawApiBase;
 
 export const getAuthHeaders = () => {
   const token = localStorage.getItem('token') || localStorage.getItem('jwt');

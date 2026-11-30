@@ -282,7 +282,7 @@ export default function SignUpElectrician() {
       navigate('/electrician/simulator');
     } catch {
       setIsError(true);
-      setMessage('Could not connect to the server. Make sure the backend is running on port 5192.');
+      setMessage('Could not connect to the backend server. Please verify the API service is reachable.');
     } finally {
       setLoading(false);
     }

@@ -68,9 +68,9 @@ try
 }
 catch
 {
-    // Fallback targeting MariaDB 10.4.32 when the database cannot be reached.
+    // Fallback targeting MySQL 8.0 when the database cannot be reached at design/build time.
     serverVersion =
-        new MariaDbServerVersion(new Version(10, 4, 32));
+        new MySqlServerVersion(new Version(8, 0, 36));
 }
 
 builder.Services.AddDbContext<ElectroSLDbContext>(options =>
@@ -153,9 +153,24 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policy =>
         policy
-            .WithOrigins(
-                "http://localhost:5173",
-                "http://localhost:3000")
+            .SetIsOriginAllowed(origin =>
+            {
+                if (string.IsNullOrWhiteSpace(origin)) return false;
+                if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri)) return false;
+
+                var host = uri.Host;
+                if (origin.Equals("http://localhost:5173", StringComparison.OrdinalIgnoreCase) ||
+                    origin.Equals("http://localhost:3000", StringComparison.OrdinalIgnoreCase) ||
+                    origin.Equals("https://electrosl.vercel.app", StringComparison.OrdinalIgnoreCase) ||
+                    origin.Equals("http://electrosl.runasp.net", StringComparison.OrdinalIgnoreCase) ||
+                    origin.Equals("https://electrosl.runasp.net", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                return uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase) &&
+                       host.EndsWith(".vercel.app", StringComparison.OrdinalIgnoreCase);
+            })
             .AllowAnyMethod()
             .AllowAnyHeader()
             .AllowCredentials());
@@ -176,7 +191,7 @@ if (app.Environment.IsDevelopment())
             "ElectroSL API v1");
     });
 }
-else
+else if (builder.Configuration.GetValue<bool>("EnableHttpsRedirection"))
 {
     app.UseHttpsRedirection();
 }
