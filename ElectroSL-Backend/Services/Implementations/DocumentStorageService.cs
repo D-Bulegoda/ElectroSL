@@ -23,7 +23,7 @@ public class DocumentStorageService : IDocumentStorageService
     public DocumentStorageService(IWebHostEnvironment environment)
     {
         _environment = environment;
-        // Secure location: <ContentRoot>/Storage/VerificationDocuments (OUTSIDE wwwroot)
+        // Secure location: <ContentRoot>/Storage/VerificationDocuments
         _storageDirectory = Path.GetFullPath(Path.Combine(_environment.ContentRootPath, "Storage", "VerificationDocuments"));
         if (!Directory.Exists(_storageDirectory))
         {
@@ -138,7 +138,7 @@ public class DocumentStorageService : IDocumentStorageService
     }
 
     /// <summary>
-    /// Resolves a physical document across Storage/VerificationDocuments, PrivateStorage subfolders, and legacy wwwroot paths.
+    /// Resolves a physical document across Storage/VerificationDocuments, PrivateStorage subfolders, and wwwroot paths.
     /// </summary>
     private string? ResolveExistingDocumentPath(string storageKey)
     {
@@ -159,7 +159,7 @@ public class DocumentStorageService : IDocumentStorageService
             return null;
         }
 
-        // 1. Primary secure storage directory (Storage/VerificationDocuments)
+        // 1. Primary secure storage directory (<ContentRoot>/Storage/VerificationDocuments)
         var primaryPath = Path.GetFullPath(Path.Combine(_storageDirectory, fileName));
         if (IsInsideDirectory(primaryPath, _storageDirectory) && File.Exists(primaryPath))
         {
@@ -189,8 +189,14 @@ public class DocumentStorageService : IDocumentStorageService
             }
         }
 
-        // 3. Backward-compatibility check: wwwroot/uploads if legacy files exist
+        // 3. WebRoot fallback (<WebRoot>/Storage/VerificationDocuments and <WebRoot>/<normalized>)
         var webRoot = _environment.WebRootPath ?? Path.Combine(_environment.ContentRootPath, "wwwroot");
+        var webRootStoragePath = Path.GetFullPath(Path.Combine(webRoot, "Storage", "VerificationDocuments", fileName));
+        if (IsInsideDirectory(webRootStoragePath, webRoot) && File.Exists(webRootStoragePath))
+        {
+            return webRootStoragePath;
+        }
+
         var legacyPath = Path.GetFullPath(Path.Combine(webRoot, normalized));
         if (IsInsideDirectory(legacyPath, webRoot) && File.Exists(legacyPath))
         {
@@ -247,4 +253,3 @@ public class DocumentStorageService : IDocumentStorageService
         }
     }
 }
-
