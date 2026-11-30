@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using ElectroSL_Backend.Data;
 using ElectroSL_Backend.DTOs.Job;
 using ElectroSL_Backend.Models;
+using ElectroSL_Backend.Services;
 using ElectroSL_Backend.Services.Implementations;
 using ElectroSL_Backend.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -17,17 +18,20 @@ public class JobController : ControllerBase
 {
     private readonly IJobService _jobService;
     private readonly IDocumentStorageService _documentStorageService;
+    private readonly INotificationService _notificationService;
     private readonly ElectroSLDbContext _context;
     private readonly JobPricingService _pricingService;
 
     public JobController(
         IJobService jobService,
         IDocumentStorageService documentStorageService,
+        INotificationService notificationService,
         ElectroSLDbContext context,
         JobPricingService pricingService)
     {
         _jobService = jobService;
         _documentStorageService = documentStorageService;
+        _notificationService = notificationService;
         _context = context;
         _pricingService = pricingService;
     }
@@ -57,9 +61,48 @@ public class JobController : ControllerBase
             return BadRequest(new { message = "Customer account is not active or could not be found." });
         }
 
+        int? assignedElectricianId = null;
+        string initialStatus = "Pending";
+        DateTime? assignedAt = null;
+        string? assignedElectricianName = null;
+
+        if (request.PreferredElectricianId.HasValue)
+        {
+            var preferredProfile = await _context.ElectricianProfiles
+                .AsNoTracking()
+                .Include(p => p.User)
+                .FirstOrDefaultAsync(p => p.UserId == request.PreferredElectricianId.Value);
+
+            if (preferredProfile == null || preferredProfile.VerificationStatus != "Approved" || !preferredProfile.IsApprovedByAdmin)
+            {
+                return BadRequest(new { message = "Selected electrician is not verified/approved by administration." });
+            }
+
+            if (preferredProfile.User == null || !preferredProfile.User.IsActive || preferredProfile.User.AccountStatus != "Active")
+            {
+                return BadRequest(new { message = "Selected electrician account is not active." });
+            }
+
+            if (!preferredProfile.IsOnline)
+            {
+                return BadRequest(new { message = "Selected electrician is currently offline. Please choose an online technician or broadcast to open requests." });
+            }
+
+            if (preferredProfile.UserId == customerId)
+            {
+                return BadRequest(new { message = "You cannot dispatch a job directly to your own account." });
+            }
+
+            assignedElectricianId = preferredProfile.UserId;
+            assignedElectricianName = preferredProfile.User.Name;
+            initialStatus = "Assigned";
+            assignedAt = DateTime.UtcNow;
+        }
+
         var job = new Job
         {
             CustomerId = customerId,
+            ElectricianId = assignedElectricianId,
             JobType = string.IsNullOrWhiteSpace(request.JobType) ? "Maintenance" : request.JobType.Trim(),
             Description = !string.IsNullOrWhiteSpace(request.Title) && !request.Description.Contains(request.Title.Trim(), StringComparison.OrdinalIgnoreCase)
                 ? $"{request.Title.Trim()} — {request.Description.Trim()}"
@@ -67,7 +110,8 @@ public class JobController : ControllerBase
             LocationLat = request.LocationLat,
             LocationLng = request.LocationLng,
             IsEmergency = request.IsEmergency,
-            Status = "Pending",
+            Status = initialStatus,
+            AssignedAt = assignedAt,
             StartOTP = GenerateSixDigitOtp(),
             ConcurrencyVersion = 1,
             CreatedAt = DateTime.UtcNow
@@ -76,14 +120,61 @@ public class JobController : ControllerBase
         _context.Jobs.Add(job);
         await _context.SaveChangesAsync();
 
+        try
+        {
+            if (assignedElectricianId.HasValue)
+            {
+                await _notificationService.SendNotificationAsync(
+                    assignedElectricianId.Value,
+                    job.IsEmergency ? "URGENT Direct SOS Dispatch" : "Direct Job Dispatch",
+                    $"A customer directly dispatched Job #{job.JobId} ({job.JobType}) to you. Open Active Job Execution to review details.",
+                    job.IsEmergency ? "EmergencySOS" : "JobAssigned",
+                    job.JobId);
+            }
+            else
+            {
+                var onlineTechIds = await _context.ElectricianProfiles
+                    .AsNoTracking()
+                    .Where(p => p.VerificationStatus == "Approved"
+                        && p.IsApprovedByAdmin
+                        && p.IsOnline
+                        && p.User.IsActive
+                        && p.User.AccountStatus == "Active"
+                        && p.UserId != customerId)
+                    .Select(p => p.UserId)
+                    .Take(25)
+                    .ToListAsync();
+
+                foreach (var techId in onlineTechIds)
+                {
+                    await _notificationService.SendNotificationAsync(
+                        techId,
+                        job.IsEmergency ? "URGENT Emergency SOS Dispatch" : "New Service Request Posted",
+                        job.IsEmergency
+                            ? $"Urgent Emergency SOS Job #{job.JobId} posted nearby. Open Job Alerts to respond immediately."
+                            : $"New {job.JobType} Job #{job.JobId} is open for acceptance.",
+                        job.IsEmergency ? "EmergencySOS" : "NewJobAlert",
+                        job.JobId);
+                }
+            }
+        }
+        catch
+        {
+            // Keep job creation resilient even if live SignalR push encounters transient errors
+        }
+
         return StatusCode(201, new
         {
-            message = "Job created and dispatched to nearby electricians.",
+            message = assignedElectricianId.HasValue
+                ? $"Job #{job.JobId} directly dispatched to {assignedElectricianName}. Your Start PIN is ready for arrival."
+                : "Job created and dispatched to nearby electricians.",
             jobId = job.JobId,
             job = new
             {
                 job.JobId,
                 job.CustomerId,
+                job.ElectricianId,
+                electricianName = assignedElectricianName,
                 job.JobType,
                 job.Description,
                 job.LocationLat,
@@ -91,6 +182,7 @@ public class JobController : ControllerBase
                 job.IsEmergency,
                 job.Status,
                 job.StartOTP,
+                job.AssignedAt,
                 job.CreatedAt
             }
         });
@@ -234,6 +326,11 @@ public class JobController : ControllerBase
             return NotFound(new { message = "Job not found." });
         }
 
+        if (job.CustomerId == electricianId)
+        {
+            return BadRequest(new { message = "A user cannot be assigned as both customer and electrician on the same job." });
+        }
+
         if ((job.Status != "Open" && job.Status != "Pending") || job.ElectricianId.HasValue)
         {
             return Conflict(new { message = "This job has already been assigned to another electrician." });
@@ -257,6 +354,13 @@ public class JobController : ControllerBase
             return Conflict(new { message = "This job was accepted simultaneously by another electrician or updated by an administrator." });
         }
 
+        await _notificationService.SendNotificationAsync(
+            job.CustomerId,
+            "Electrician Assigned",
+            $"An electrician has accepted Job #{job.JobId} and is preparing to travel. Share your Start PIN only upon arrival.",
+            "JobAssigned",
+            job.JobId);
+
         return Ok(new
         {
             message = "Job accepted and assigned successfully. Verify Customer Start OTP on arrival.",
@@ -273,7 +377,7 @@ public class JobController : ControllerBase
     {
         if (dto == null || string.IsNullOrWhiteSpace(dto.OtpCode))
         {
-            return BadRequest(new { message = "A 6-digit Customer Start OTP is required." });
+            return BadRequest(new { message = "A 6-digit Customer Start PIN is required." });
         }
 
         var electricianId = GetCurrentUserId();
@@ -293,13 +397,14 @@ public class JobController : ControllerBase
             return Conflict(new { message = $"Job #{jobId} is in '{job.Status}' status and cannot be started." });
         }
 
-        if (!string.IsNullOrWhiteSpace(job.StartOTP) &&
+        if (string.IsNullOrWhiteSpace(job.StartOTP) ||
             !string.Equals(job.StartOTP.Trim(), dto.OtpCode.Trim(), StringComparison.Ordinal))
         {
-            return BadRequest(new { message = "Incorrect Customer OTP. Please ask the customer for their live Start OTP." });
+            return BadRequest(new { message = "Incorrect Customer PIN. Please verify the 6-digit Start PIN with the customer." });
         }
 
         job.Status = "InProgress";
+        job.StartedAt = DateTime.UtcNow;
         if (string.IsNullOrWhiteSpace(job.FinalApprovalOTP))
         {
             job.FinalApprovalOTP = GenerateSixDigitOtp();
@@ -308,11 +413,19 @@ public class JobController : ControllerBase
 
         await _context.SaveChangesAsync();
 
+        await _notificationService.SendNotificationAsync(
+            job.CustomerId,
+            "Work Started",
+            $"Your electrician arrived and verified the Start PIN for Job #{job.JobId}. Work is now in progress.",
+            "JobStarted",
+            job.JobId);
+
         return Ok(new
         {
-            message = $"Job #{jobId} OTP verified. Work is now In Progress.",
+            message = $"Job #{jobId} PIN verified. Work is now In Progress.",
             jobId = job.JobId,
-            status = job.Status
+            status = job.Status,
+            startedAt = job.StartedAt
         });
     }
 
@@ -371,7 +484,7 @@ public class JobController : ControllerBase
                     .FirstOrDefaultAsync(p => p.UserId == job.ElectricianId.Value);
             }
 
-            var workStart = job.AssignedAt ?? job.CreatedAt;
+            var workStart = job.StartedAt ?? job.AssignedAt ?? job.CreatedAt;
             var (autoFee, breakdownNotes) = _pricingService.CalculateAutoLabourFee(
                 job,
                 elecProfile,
@@ -384,6 +497,13 @@ public class JobController : ControllerBase
         }
 
         await _context.SaveChangesAsync();
+
+        await _notificationService.SendNotificationAsync(
+            job.CustomerId,
+            "Job Completed",
+            $"Job #{job.JobId} has been marked Completed. You can now review the bill or rate the service.",
+            "JobCompleted",
+            job.JobId);
 
         return Ok(new
         {
@@ -404,76 +524,27 @@ public class JobController : ControllerBase
         var tokenUserId = GetCurrentUserId();
         var role = GetCurrentUserRole();
 
-        var job = await _context.Jobs
+        var jobEntity = await _context.Jobs
             .AsNoTracking()
-            .Where(j => j.JobId == jobId)
-            .Select(j => new
-            {
-                j.JobId,
-                j.CustomerId,
-                j.ElectricianId,
-                j.JobType,
-                j.Description,
-                j.LocationLat,
-                j.LocationLng,
-                j.IsEmergency,
-                j.Status,
-                j.CreatedAt,
-                j.AssignedAt,
-                j.CompletedAt,
-                j.AgreedLabourAmount,
-                StartOTP = (role == "Customer" && j.CustomerId == tokenUserId) ? j.StartOTP : null,
-                CustomerName = _context.Users
-                    .Where(u => u.UserId == j.CustomerId)
-                    .Select(u => u.Name)
-                    .FirstOrDefault(),
-                CustomerPhone = _context.Users
-                    .Where(u => u.UserId == j.CustomerId)
-                    .Select(u => u.Phone)
-                    .FirstOrDefault(),
-                CustomerAddress = _context.Users
-                    .Where(u => u.UserId == j.CustomerId)
-                    .Select(u => u.Address)
-                    .FirstOrDefault(),
-                ElectricianName = j.ElectricianId.HasValue
-                    ? _context.Users
-                        .Where(u => u.UserId == j.ElectricianId.Value)
-                        .Select(u => u.Name)
-                        .FirstOrDefault()
-                    : null,
-                ElectricianPhone = j.ElectricianId.HasValue
-                    ? _context.Users
-                        .Where(u => u.UserId == j.ElectricianId.Value)
-                        .Select(u => u.Phone)
-                        .FirstOrDefault()
-                    : null,
-                ElectricianLat = j.ElectricianId.HasValue
-                    ? _context.ElectricianProfiles
-                        .Where(ep => ep.UserId == j.ElectricianId.Value)
-                        .Select(ep => (double?)ep.CurrentLat)
-                        .FirstOrDefault()
-                    : null,
-                ElectricianLng = j.ElectricianId.HasValue
-                    ? _context.ElectricianProfiles
-                        .Where(ep => ep.UserId == j.ElectricianId.Value)
-                        .Select(ep => (double?)ep.CurrentLng)
-                        .FirstOrDefault()
-                    : null,
-                HasReview = _context.Reviews.Any(r => r.JobId == j.JobId)
-            })
-            .FirstOrDefaultAsync();
+            .Include(j => j.Customer)
+            .Include(j => j.Electrician)
+                .ThenInclude(u => u!.ElectricianProfile)
+            .Include(j => j.Review)
+            .Include(j => j.PaymentTransaction)
+            .Include(j => j.JobUsedEquipments)
+            .FirstOrDefaultAsync(j => j.JobId == jobId);
 
-        if (job == null)
+        if (jobEntity == null)
         {
             return NotFound(new { message = "Job not found." });
         }
 
-        if (role != "Admin" && job.CustomerId != tokenUserId && job.ElectricianId != tokenUserId)
+        if (role != "Admin" && jobEntity.CustomerId != tokenUserId && jobEntity.ElectricianId != tokenUserId)
         {
             return StatusCode(403, new { message = "You are not authorized to inspect this job." });
         }
 
-        return Ok(job);
+        return Ok(jobEntity.ToPortalDto(tokenUserId, role));
     }
 
     // 5. Fetch jobs belonging to the logged-in Customer or Electrician
@@ -490,7 +561,15 @@ public class JobController : ControllerBase
             return Unauthorized(new { message = "Invalid user session." });
         }
 
-        var query = _context.Jobs.AsQueryable();
+        var query = _context.Jobs
+            .AsNoTracking()
+            .Include(j => j.Customer)
+            .Include(j => j.Electrician)
+                .ThenInclude(u => u!.ElectricianProfile)
+            .Include(j => j.Review)
+            .Include(j => j.PaymentTransaction)
+            .Include(j => j.JobUsedEquipments)
+            .AsQueryable();
 
         if (role == "Electrician")
         {
@@ -505,48 +584,13 @@ public class JobController : ControllerBase
             query = query.Where(j => j.CustomerId == resolvedUserId || j.ElectricianId == resolvedUserId);
         }
 
-        var jobs = await query
+        var jobEntities = await query
             .OrderByDescending(j => j.CreatedAt)
-            .Select(j => new
-            {
-                j.JobId,
-                j.CustomerId,
-                j.ElectricianId,
-                j.JobType,
-                j.Description,
-                Title = j.IsEmergency ? $"🚨 {j.JobType} (Emergency)" : j.JobType,
-                Category = j.JobType,
-                Address = !string.IsNullOrWhiteSpace(j.Description)
-                    ? j.Description
-                    : $"GPS ({j.LocationLat:F4}, {j.LocationLng:F4})",
-                j.LocationLat,
-                j.LocationLng,
-                j.IsEmergency,
-                j.Status,
-                j.CreatedAt,
-                j.AssignedAt,
-                j.CompletedAt,
-                j.AgreedLabourAmount,
-                StartOTP = (role == "Customer" && j.CustomerId == resolvedUserId) ? j.StartOTP : null,
-                HasReview = _context.Reviews.Any(r => r.JobId == j.JobId),
-                HasPayment = _context.PaymentTransactions.Any(pt => pt.JobId == j.JobId),
-                EquipmentClaimsCount = _context.JobUsedEquipments.Count(e => e.JobId == j.JobId),
-                CustomerName = _context.Users
-                    .Where(u => u.UserId == j.CustomerId)
-                    .Select(u => u.Name)
-                    .FirstOrDefault(),
-                CustomerAddress = _context.Users
-                    .Where(u => u.UserId == j.CustomerId)
-                    .Select(u => u.Address)
-                    .FirstOrDefault(),
-                ElectricianName = j.ElectricianId.HasValue
-                    ? _context.Users
-                        .Where(u => u.UserId == j.ElectricianId.Value)
-                        .Select(u => u.Name)
-                        .FirstOrDefault()
-                    : null
-            })
             .ToListAsync();
+
+        var jobs = jobEntities
+            .Select(j => j.ToPortalDto(resolvedUserId, role))
+            .ToList();
 
         return Ok(jobs);
     }

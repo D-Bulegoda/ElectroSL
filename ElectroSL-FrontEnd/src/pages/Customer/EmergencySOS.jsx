@@ -1,6 +1,8 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import LocationPicker from '../../components/maps/LocationPicker';
+import PortalPageHeader from '../../components/portal/PortalPageHeader';
+import { AlertTriangleIcon } from '../../components/portal/PortalIcons';
 import { fetchWithAuth } from '../../services/api';
 import { getAuthSession } from '../../services/authService';
 
@@ -47,9 +49,10 @@ export default function EmergencySOS() {
       });
 
       setConfirmed(true);
-      setMessage(`Emergency SOS Job #${created.jobId} created! Redirecting to live tracking...`);
+      const pinNote = created?.job?.startOTP ? ` (Start PIN: ${created.job.startOTP})` : '';
+      setMessage(`Emergency SOS Job #${created.jobId} created${pinNote}! Online electricians notified.`);
       setTimeout(() => {
-        navigate('/customer/tracking', { state: { jobId: created.jobId } });
+        navigate(`/customer/jobs?jobId=${created.jobId}`, { state: { jobId: created.jobId } });
       }, 900);
     } catch (err) {
       setConfirmed(false);
@@ -60,101 +63,102 @@ export default function EmergencySOS() {
   };
 
   return (
-    <div className="page-container emergency-page">
-      <Link to="/customer/home" className="back-link">
-        ← Back to Dashboard
-      </Link>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', maxWidth: '920px' }}>
+      <PortalPageHeader
+        backTo="/customer/dashboard"
+        backLabel="Back"
+        title="Emergency SOS Dispatch"
+        status="Emergency"
+        statusLabel="URGENT PRIORITY"
+        subtitle="Submit an urgent electrical fault alert for immediate dispatch to nearby online electricians."
+      />
 
-      <div className="emergency-header">
-        <div className="emergency-icon">!</div>
-        <h1>Emergency SOS</h1>
-        <p>
-          Need urgent electrical assistance?
-          Submit an emergency request.
-        </p>
+      <div className="portal-banner portal-banner-alert">
+        <div style={{ display: 'flex', gap: '0.65rem', alignItems: 'flex-start' }}>
+          <AlertTriangleIcon size={18} color="#000000" />
+          <div>
+            <strong style={{ display: 'block', marginBottom: '0.2rem' }}>Safety Notice</strong>
+            <span style={{ fontSize: '0.82rem' }}>
+              If there is active electrical fire or electrocution danger, stay clear of the hazard, isolate the main breaker if safe, and call emergency responders immediately.
+            </span>
+          </div>
+        </div>
       </div>
 
-      <form className="emergency-form" onSubmit={handleSubmit}>
-        <section className="emergency-section">
-          <h2>1. Emergency Type</h2>
+      <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+        <section className="portal-card">
+          <div className="portal-card-header">
+            <h2 className="portal-card-title">1. Incident Details &amp; Contact</h2>
+          </div>
 
-          <label>Select your emergency</label>
+          <div className="portal-grid-2">
+            <div className="portal-form-group">
+              <label className="portal-label">Emergency Type</label>
+              <select
+                className="portal-select"
+                value={emergencyType}
+                onChange={(e) => setEmergencyType(e.target.value)}
+                required
+              >
+                <option value="">Choose emergency type</option>
+                <option value="Power Failure">Complete Power Failure</option>
+                <option value="Electrical Fire">Electrical Fire / Burning Smell</option>
+                <option value="Electric Shock">Electric Shock Risk</option>
+                <option value="Exposed Wiring">Exposed Electrical Wiring</option>
+                <option value="Other">Other Emergency</option>
+              </select>
+            </div>
 
-          <select
-            value={emergencyType}
-            onChange={(e) => setEmergencyType(e.target.value)}
-            required
-          >
-            <option value="">Choose emergency type</option>
-            <option value="Power Failure">Complete Power Failure</option>
-            <option value="Electrical Fire">Electrical Fire / Burning Smell</option>
-            <option value="Electric Shock">Electric Shock Risk</option>
-            <option value="Exposed Wiring">Exposed Electrical Wiring</option>
-            <option value="Other">Other Emergency</option>
-          </select>
+            <div className="portal-form-group">
+              <label className="portal-label">Contact Number (+94)</label>
+              <input
+                className="portal-input"
+                type="tel"
+                placeholder="+94 7X XXX XXXX"
+                value={contactNumber}
+                onChange={(e) => setContactNumber(e.target.value)}
+                required
+              />
+            </div>
+          </div>
+
+          <div className="portal-form-group" style={{ marginBottom: 0 }}>
+            <label className="portal-label">Emergency Description</label>
+            <textarea
+              className="portal-textarea"
+              rows="4"
+              placeholder="Explain what happened and any immediate hazards..."
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              required
+            />
+          </div>
         </section>
 
-        <section className="emergency-section">
-          <h2>2. Describe the Emergency</h2>
-
-          <label>Emergency Description</label>
-
-          <textarea
-            rows="5"
-            placeholder="Explain what happened..."
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            required
-          />
-        </section>
-
-        <section className="emergency-section">
-          <h2>3. Emergency Location</h2>
-
-          <p>Select where you need emergency assistance.</p>
-
+        <section className="portal-card">
+          <div className="portal-card-header">
+            <h2 className="portal-card-title">2. Emergency Site Pin</h2>
+          </div>
           <LocationPicker onLocationSelect={setLocation} />
-
           {location && (
-            <p className="emergency-location-success">
-              ✓ Emergency location selected.
-            </p>
+            <div style={{ marginTop: '0.75rem' }}>
+              <span className="portal-badge portal-badge-navy">Emergency Location Selected</span>
+            </div>
           )}
         </section>
 
-        <section className="emergency-section">
-          <h2>4. Contact Information</h2>
-
-          <label>Contact Number</label>
-
-          <input
-            type="tel"
-            placeholder="Enter your contact number"
-            value={contactNumber}
-            onChange={(e) => setContactNumber(e.target.value)}
-            required
-          />
-        </section>
-
-        <div className="emergency-warning">
-          <strong>Safety Notice</strong>
-          <p>
-            If there is an active electrical fire or electric shock
-            danger, stay away from the affected area. Do not touch
-            exposed wires or attempt repairs. Contact the appropriate
-            emergency services immediately.
-          </p>
-        </div>
-
         {message && (
-          <div className={`emergency-message ${confirmed ? 'success' : 'error'}`}>
-            {message}
+          <div className={`portal-banner ${confirmed ? 'portal-banner-navy' : 'portal-banner-alert'}`}>
+            <span>{message}</span>
           </div>
         )}
 
-        <button type="submit" className="emergency-submit-btn" disabled={submitting}>
-          {submitting ? 'Dispatching Emergency SOS...' : '🚨 Dispatch Emergency Electrician'}
-        </button>
+        <div>
+          <button type="submit" className="portal-btn portal-btn-dark portal-btn-lg" disabled={submitting}>
+            <AlertTriangleIcon size={15} color="#FFFFFF" />
+            <span>{submitting ? 'Dispatching Emergency SOS...' : 'Dispatch Emergency Electrician'}</span>
+          </button>
+        </div>
       </form>
     </div>
   );

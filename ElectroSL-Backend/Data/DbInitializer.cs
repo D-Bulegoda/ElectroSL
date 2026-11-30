@@ -18,8 +18,8 @@ public static class DbInitializer
         {
             var context = scope.ServiceProvider.GetRequiredService<ElectroSLDbContext>();
 
-            // Fast connectivity probe (3 second timeout) to avoid blocking Web API startup when MySQL is offline
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            // Fast connectivity probe to avoid blocking startup if MySQL is unreachable
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(12));
             bool canConnect = await context.Database.CanConnectAsync(cts.Token);
             if (!canConnect)
             {
@@ -63,11 +63,54 @@ public static class DbInitializer
 
             await EnsureColumnAsync(connection, "Users", "Address", "varchar(300) NOT NULL DEFAULT ''", logger, ct);
             await EnsureColumnAsync(connection, "Users", "PermanentDistrict", "varchar(80) NULL", logger, ct);
+            await EnsureColumnAsync(connection, "Jobs", "StartedAt", "datetime(6) NULL", logger, ct);
+
+            if (await TableExistsAsync(connection, "ElectricianProfiles", ct))
+            {
+                using var payoutReqCmd = connection.CreateCommand();
+                payoutReqCmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS `TechnicianPayoutRequests` (
+    `PayoutRequestId` int NOT NULL AUTO_INCREMENT,
+    `ElectricianProfileId` int NOT NULL,
+    `Amount` decimal(18,2) NOT NULL,
+    `BankName` varchar(100) NOT NULL,
+    `AccountNumberMasked` varchar(30) NOT NULL,
+    `Notes` varchar(500) NOT NULL,
+    `Status` varchar(30) NOT NULL DEFAULT 'Pending',
+    `SettledPayoutRecordId` int NULL,
+    `RequestedAtUtc` datetime(6) NOT NULL,
+    PRIMARY KEY (`PayoutRequestId`),
+    KEY `IX_TechnicianPayoutRequests_ElectricianProfileId` (`ElectricianProfileId`),
+    KEY `IX_TechnicianPayoutRequests_Status` (`Status`),
+    KEY `IX_TechnicianPayoutRequests_RequestedAtUtc` (`RequestedAtUtc`),
+    CONSTRAINT `FK_TechnicianPayoutRequests_ElectricianProfiles_ProfileId`
+        FOREIGN KEY (`ElectricianProfileId`) REFERENCES `ElectricianProfiles` (`ProfileId`) ON DELETE RESTRICT
+) CHARACTER SET=utf8mb4;";
+                await payoutReqCmd.ExecuteNonQueryAsync(ct);
+            }
         }
         catch (Exception ex)
         {
             logger.LogWarning("[DbInitializer] Schema check skipped: {Message}", ex.Message);
         }
+    }
+
+    private static async Task<bool> TableExistsAsync(
+        System.Data.Common.DbConnection connection,
+        string tableName,
+        CancellationToken ct)
+    {
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText =
+            "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = @tbl;";
+
+        var tblParam = cmd.CreateParameter();
+        tblParam.ParameterName = "@tbl";
+        tblParam.Value = tableName;
+        cmd.Parameters.Add(tblParam);
+
+        var countObj = await cmd.ExecuteScalarAsync(ct);
+        return Convert.ToInt32(countObj) > 0;
     }
 
     private static async Task EnsureColumnAsync(
@@ -78,6 +121,11 @@ public static class DbInitializer
         ILogger logger,
         CancellationToken ct)
     {
+        if (!await TableExistsAsync(connection, tableName, ct))
+        {
+            return;
+        }
+
         using var checkCmd = connection.CreateCommand();
         checkCmd.CommandText =
             "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = @tbl AND COLUMN_NAME = @col;";
@@ -105,15 +153,16 @@ public static class DbInitializer
 
     private static async Task SeedAdminAccountAsync(ElectroSLDbContext context, IConfiguration configuration, ILogger logger, CancellationToken ct)
     {
-        bool adminExists = await context.Users.AnyAsync(u => u.Role == "Admin", ct);
+        var initialEmail = configuration["AdminSettings:InitialEmail"]
+            ?? Environment.GetEnvironmentVariable("ELECTROSL_ADMIN_EMAIL")
+            ?? "admin@electrosl.lk";
+        var normalizedEmail = initialEmail.Trim().ToLowerInvariant();
+
+        bool adminExists = await context.Users.AnyAsync(u => u.Role == "Admin" || u.Email == normalizedEmail, ct);
         if (adminExists)
         {
             return;
         }
-
-        var initialEmail = configuration["AdminSettings:InitialEmail"]
-            ?? Environment.GetEnvironmentVariable("ELECTROSL_ADMIN_EMAIL")
-            ?? "admin@electrosl.lk";
 
         var initialPassword = configuration["AdminSettings:InitialPassword"]
             ?? Environment.GetEnvironmentVariable("ELECTROSL_ADMIN_PASSWORD");
@@ -128,7 +177,7 @@ public static class DbInitializer
         var adminUser = new User
         {
             Name = configuration["AdminSettings:InitialName"] ?? "System Administrator",
-            Email = initialEmail.Trim().ToLowerInvariant(),
+            Email = normalizedEmail,
             PasswordHash = passwordHash,
             Role = "Admin",
             Phone = "0112345678",

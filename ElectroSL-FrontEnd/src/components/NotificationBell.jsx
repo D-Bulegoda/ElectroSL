@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import * as signalR from "@microsoft/signalr";
-
-const API_BASE = "http://localhost:5192";
+import { API_BASE_URL, API_ORIGIN } from "../services/api";
 
 export default function NotificationBell({ userId }) {
   const [notifications, setNotifications] = useState([]);
@@ -16,7 +15,7 @@ export default function NotificationBell({ userId }) {
     // 1. Load existing notifications from MySQL
     const fetchNotifications = async () => {
       try {
-        const res = await fetch(`${API_BASE}/api/Notification/user/${userId}`);
+        const res = await fetch(`${API_BASE_URL}/Notification/user/${userId}`);
         if (res.ok) {
           const data = await res.json();
           setNotifications(data);
@@ -30,7 +29,7 @@ export default function NotificationBell({ userId }) {
 
     // 2. Connect to SignalR Hub for real-time updates
     const connection = new signalR.HubConnectionBuilder()
-      .withUrl(`${API_BASE}/hubs/notifications`, {
+      .withUrl(`${API_ORIGIN}/hubs/notifications`, {
         withCredentials: true,
       })
       .withAutomaticReconnect()
@@ -54,7 +53,7 @@ export default function NotificationBell({ userId }) {
 
   const markAsRead = async (notificationId) => {
     try {
-      const res = await fetch(`${API_BASE}/api/Notification/read/${notificationId}`, {
+      const res = await fetch(`${API_BASE_URL}/Notification/read/${notificationId}`, {
         method: "PUT",
       });
       if (res.ok) {

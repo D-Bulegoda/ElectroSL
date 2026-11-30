@@ -35,10 +35,16 @@ function UserProfileBadge() {
       '/admin-portal/login',
     ].includes(location.pathname);
 
-    const isAdminRoute =
-      location.pathname === '/admin' || location.pathname.startsWith('/admin/');
+    const isPortalRoute =
+      location.pathname === '/admin' ||
+      location.pathname.startsWith('/admin/') ||
+      location.pathname === '/customer' ||
+      location.pathname.startsWith('/customer/') ||
+      location.pathname === '/electrician' ||
+      location.pathname.startsWith('/electrician/') ||
+      location.pathname === '/profile';
 
-    const isVisible = Boolean(session?.token && session?.user && !isAuthPage && !isAdminRoute);
+    const isVisible = Boolean(session?.token && session?.user && !isAuthPage && !isPortalRoute);
     document.body.classList.toggle('has-user-badge', isVisible);
 
     return () => {
@@ -66,10 +72,16 @@ function UserProfileBadge() {
     '/admin-portal/login',
   ].includes(location.pathname);
 
-  const isAdminRoute =
-    location.pathname === '/admin' || location.pathname.startsWith('/admin/');
+  const isPortalRoute =
+    location.pathname === '/admin' ||
+    location.pathname.startsWith('/admin/') ||
+    location.pathname === '/customer' ||
+    location.pathname.startsWith('/customer/') ||
+    location.pathname === '/electrician' ||
+    location.pathname.startsWith('/electrician/') ||
+    location.pathname === '/profile';
 
-  if (!session?.token || !session?.user || hideOnAuthRoutes || isAdminRoute) {
+  if (!session?.token || !session?.user || hideOnAuthRoutes || isPortalRoute) {
     return null;
   }
 

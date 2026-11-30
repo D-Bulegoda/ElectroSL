@@ -1,6 +1,7 @@
 using System;
 using System.Data;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using ElectroSL_Backend.Data;
@@ -141,11 +142,11 @@ public class PaymentProcessingService : IPaymentProcessingService
             {
                 FullDigital = new CheckoutPricingTierDto
                 {
-                    PaymentMethod = "FullDigital",
+                    PaymentMethod = "OnlineCard",
                     CustomerPaysOnline = grossJobValue,
                     CustomerPaysCash = 0.00m,
                     ElectricianWalletCredit = electricianEarnings,
-                    Description = "Pay 100% online now via Card. Electrician receives 85% as earnings credited to their ElectroSL digital wallet."
+                    Description = "Pay 100% online now via Card (Mock Gateway). Electrician receives 85% net share credited directly to their wallet."
                 },
                 Cash = new CheckoutPricingTierDto
                 {
@@ -176,6 +177,19 @@ public class PaymentProcessingService : IPaymentProcessingService
             throw new ArgumentException("Payment request payload cannot be null.");
 
         string canonicalMethod = NormalizePaymentMethod(request.PaymentMethod);
+        bool requiresCardValidation =
+            request.PaymentMethod.Trim().Equals("OnlineCard", StringComparison.OrdinalIgnoreCase) ||
+            (canonicalMethod == "FullDigital" && (
+                !string.IsNullOrWhiteSpace(request.CardholderName) ||
+                !string.IsNullOrWhiteSpace(request.CardNumber) ||
+                !string.IsNullOrWhiteSpace(request.CardExpiry) ||
+                !string.IsNullOrWhiteSpace(request.CardCvv)));
+
+        string? cardLast4 = null;
+        if (canonicalMethod == "FullDigital" && requiresCardValidation)
+        {
+            cardLast4 = ValidateOnlineCardFields(request);
+        }
 
         // Execute atomic database transaction with MariaDB row locking
         using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
@@ -199,7 +213,7 @@ public class PaymentProcessingService : IPaymentProcessingService
                 throw new UnauthorizedAccessException($"You do not have permission to process payment for Job #{job.JobId}.");
             }
 
-            // 3. Reject Cancelled and Disputed jobs (allow InProgress and Completed jobs)
+            // 3. Reject Cancelled and Disputed jobs (allow Assigned, Accepted, InProgress, and Completed jobs)
             if (job.Status == "Cancelled" || job.Status == "Disputed")
             {
                 throw new InvalidOperationException($"Cannot process payment: Job #{job.JobId} is currently in '{job.Status}' status.");
@@ -365,67 +379,71 @@ public class PaymentProcessingService : IPaymentProcessingService
                 "Payment successfully recorded for Job #{JobId}. Method: {Method}, GMV: LKR {GMV:N2}, Comm: LKR {Comm:N2}, Tech: LKR {Tech:N2}",
                 job.JobId, canonicalMethod, grossJobValue, platformCommission, electricianEarnings);
 
-            // 11. Dispatch notifications outside transaction
-            _ = Task.Run(async () =>
+            // 11. Dispatch notifications safely outside the committed transaction
+            try
             {
-                try
+                if (canonicalMethod == "FullDigital")
                 {
-                    if (canonicalMethod == "FullDigital")
-                    {
-                        await _notificationService.SendNotificationAsync(
-                            job.ElectricianId.Value,
-                            "Digital Payment Credited",
-                            $"Payment for Job #{job.JobId} has been processed online. LKR {electricianEarnings:N2} was credited to your ElectroSL wallet.",
-                            "PaymentReceived",
-                            job.JobId
-                        );
+                    await _notificationService.SendNotificationAsync(
+                        job.ElectricianId.Value,
+                        "Card Payment Credited (+85%)",
+                        $"Online card payment for Job #{job.JobId} confirmed. +LKR {electricianEarnings:N2} (85% net share) was credited to your ElectroSL wallet.",
+                        "PaymentReceived",
+                        job.JobId
+                    );
 
-                        await _notificationService.SendNotificationAsync(
-                            job.CustomerId,
-                            "Payment Successful",
-                            $"Your online payment of LKR {grossJobValue:N2} for Job #{job.JobId} was processed successfully.",
-                            "PaymentSuccess",
-                            job.JobId
-                        );
-                    }
-                    else
-                    {
-                        await _notificationService.SendNotificationAsync(
-                            job.ElectricianId.Value,
-                            "Cash Payment Confirmed",
-                            $"Customer paid LKR {grossJobValue:N2} in cash on-site for Job #{job.JobId}. 15% platform commission of LKR {platformCommission:N2} has been debited to your wallet.",
-                            "PaymentCashSplit",
-                            job.JobId
-                        );
-
-                        await _notificationService.SendNotificationAsync(
-                            job.CustomerId,
-                            "Cash Payment Recorded",
-                            $"Your direct cash payment of LKR {grossJobValue:N2} to technician for Job #{job.JobId} was recorded.",
-                            "PaymentSuccess",
-                            job.JobId
-                        );
-                    }
+                    await _notificationService.SendNotificationAsync(
+                        job.CustomerId,
+                        "Payment Successful",
+                        $"Your online card payment of LKR {grossJobValue:N2} for Job #{job.JobId} was processed successfully.",
+                        "PaymentSuccess",
+                        job.JobId
+                    );
                 }
-                catch (Exception notifEx)
+                else
                 {
-                    _logger.LogError(notifEx, "Background notification dispatch failed for Job #{JobId}", job.JobId);
+                    await _notificationService.SendNotificationAsync(
+                        job.ElectricianId.Value,
+                        "Cash Payment Commission Debited (-15%)",
+                        $"Customer paid LKR {grossJobValue:N2} cash on-site for Job #{job.JobId}. 15% platform commission (-LKR {platformCommission:N2}) was deducted from your wallet.",
+                        "PaymentCashSplit",
+                        job.JobId
+                    );
+
+                    await _notificationService.SendNotificationAsync(
+                        job.CustomerId,
+                        "Cash Payment Recorded",
+                        $"Your direct cash payment of LKR {grossJobValue:N2} to technician for Job #{job.JobId} was recorded.",
+                        "PaymentSuccess",
+                        job.JobId
+                    );
                 }
-            });
+            }
+            catch (Exception notifEx)
+            {
+                _logger.LogWarning(notifEx, "Notification dispatch warning after committed payment for Job #{JobId}", job.JobId);
+            }
+
+            string responseMethod = request.PaymentMethod.Trim().Equals("OnlineCard", StringComparison.OrdinalIgnoreCase)
+                ? "OnlineCard"
+                : canonicalMethod;
 
             return new CustomerPaymentResultDto
             {
                 Success = true,
                 Message = canonicalMethod == "FullDigital"
-                    ? $"Payment of LKR {grossJobValue:N2} processed successfully via digital payment."
-                    : $"Direct cash payment of LKR {grossJobValue:N2} recorded. Platform commission of LKR {platformCommission:N2} debited to wallet.",
+                    ? $"Payment of LKR {grossJobValue:N2} processed successfully via online card (+85% credited to technician)."
+                    : $"Direct cash payment of LKR {grossJobValue:N2} recorded (-15% platform commission LKR {platformCommission:N2} deducted from technician wallet).",
                 TransactionId = paymentTransaction.TransactionId,
                 JobId = job.JobId,
                 JobStatus = job.Status,
+                LabourCharge = job.AgreedLabourAmount.Value,
+                EquipmentTotal = billableEquipment,
                 GrossJobValue = grossJobValue,
                 PlatformCommission = platformCommission,
                 ElectricianEarnings = electricianEarnings,
-                PaymentMethod = canonicalMethod,
+                PaymentMethod = responseMethod,
+                CardLast4 = cardLast4,
                 CustomerPaidOnline = customerPaidOnline,
                 CustomerDirectCash = customerDirectCash,
                 UpdatedWalletBalance = updatedWalletBalance,
@@ -448,14 +466,52 @@ public class PaymentProcessingService : IPaymentProcessingService
         }
     }
 
+    private static string ValidateOnlineCardFields(CustomerPaymentRequestDto request)
+    {
+        if (string.IsNullOrWhiteSpace(request.CardholderName) || request.CardholderName.Trim().Length < 2)
+        {
+            throw new ArgumentException("Valid cardholder name is required for online card payment.");
+        }
+
+        string normalizedCardNumber = Regex.Replace(request.CardNumber ?? string.Empty, @"[\s-]+", string.Empty);
+        if (!Regex.IsMatch(normalizedCardNumber, @"^\d{16}$"))
+        {
+            throw new ArgumentException("A valid 16-digit card number is required for online card payment.");
+        }
+
+        string expiry = (request.CardExpiry ?? string.Empty).Trim();
+        var expiryMatch = Regex.Match(expiry, @"^(0[1-9]|1[0-2])\/(\d{2})$");
+        if (!expiryMatch.Success)
+        {
+            throw new ArgumentException("Card expiry must be formatted as MM/YY.");
+        }
+
+        int expMonth = int.Parse(expiryMatch.Groups[1].Value);
+        int expYear = 2000 + int.Parse(expiryMatch.Groups[2].Value);
+        var lastDayOfExpMonthUtc = new DateTime(expYear, expMonth, DateTime.DaysInMonth(expYear, expMonth), 23, 59, 59, DateTimeKind.Utc);
+        if (lastDayOfExpMonthUtc < DateTime.UtcNow)
+        {
+            throw new ArgumentException("The provided card has expired.");
+        }
+
+        string cvv = (request.CardCvv ?? string.Empty).Trim();
+        if (!Regex.IsMatch(cvv, @"^\d{3}$"))
+        {
+            throw new ArgumentException("A valid 3-digit CVV code is required.");
+        }
+
+        return normalizedCardNumber.Substring(12, 4);
+    }
+
     private static string NormalizePaymentMethod(string rawMethod)
     {
         if (string.IsNullOrWhiteSpace(rawMethod))
-            throw new ArgumentException("Payment method is required. Valid payment methods are 'FullDigital' and 'Cash'.");
+            throw new ArgumentException("Payment method is required. Valid payment methods are 'OnlineCard', 'FullDigital', and 'Cash'.");
 
         var clean = rawMethod.Trim();
 
-        if (clean.Equals("FullDigital", StringComparison.OrdinalIgnoreCase) ||
+        if (clean.Equals("OnlineCard", StringComparison.OrdinalIgnoreCase) ||
+            clean.Equals("FullDigital", StringComparison.OrdinalIgnoreCase) ||
             clean.Equals("Card", StringComparison.OrdinalIgnoreCase) ||
             clean.Equals("Credit Card", StringComparison.OrdinalIgnoreCase) ||
             clean.Equals("Debit Card", StringComparison.OrdinalIgnoreCase) ||
@@ -465,11 +521,12 @@ public class PaymentProcessingService : IPaymentProcessingService
         }
 
         if (clean.Equals("Cash", StringComparison.OrdinalIgnoreCase) ||
-            clean.Equals("Cash on Delivery", StringComparison.OrdinalIgnoreCase))
+            clean.Equals("Cash on Delivery", StringComparison.OrdinalIgnoreCase) ||
+            clean.Equals("CashOnSite", StringComparison.OrdinalIgnoreCase))
         {
             return "Cash";
         }
 
-        throw new ArgumentException($"Invalid payment method '{rawMethod}'. Allowed payment methods for new payments are 'FullDigital' and 'Cash'.");
+        throw new ArgumentException($"Invalid payment method '{rawMethod}'. Allowed payment methods are 'OnlineCard', 'FullDigital', and 'Cash'.");
     }
 }

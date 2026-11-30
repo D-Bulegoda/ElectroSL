@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import PortalPageHeader from '../../components/portal/PortalPageHeader';
+import LocationPicker from '../../components/maps/LocationPicker';
 import { fetchWithAuth } from '../../services/api';
 import {
   getAuthSession,
   syncElectricianBrowserLocation,
   updateElectricianLocation,
 } from '../../services/authService';
-import LocationPicker from '../../components/maps/LocationPicker';
 
 export default function ToggleAvailability() {
   const navigate = useNavigate();
@@ -26,34 +27,40 @@ export default function ToggleAvailability() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
+  const loadStatus = useCallback(async () => {
+    if (!userId) return;
+    setLoading(true);
+    try {
+      const data = await fetchWithAuth(`/electrician/${userId}/status`);
+      setIsOnline(Boolean(data.isOnline));
+      setVerificationStatus(data.verificationStatus || '');
+
+      if (
+        data.currentLat != null &&
+        data.currentLng != null &&
+        (data.currentLat !== 0 || data.currentLng !== 0)
+      ) {
+        setCurrentCoords({ lat: data.currentLat, lng: data.currentLng });
+      }
+    } catch (err) {
+      setError(err.message || 'Could not load availability status.');
+    } finally {
+      setLoading(false);
+    }
+  }, [userId]);
+
   useEffect(() => {
     if (!session?.token || !userId) {
       navigate('/login', { replace: true });
       return;
     }
 
-    const loadStatus = async () => {
-      try {
-        const data = await fetchWithAuth(`/electrician/${userId}/status`);
-        setIsOnline(Boolean(data.isOnline));
-        setVerificationStatus(data.verificationStatus || '');
-
-        if (
-          data.currentLat != null &&
-          data.currentLng != null &&
-          (data.currentLat !== 0 || data.currentLng !== 0)
-        ) {
-          setCurrentCoords({ lat: data.currentLat, lng: data.currentLng });
-        }
-      } catch (err) {
-        setError(err.message || 'Could not load availability status.');
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    loadStatus();
-  }, [navigate, session?.token, userId]);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) loadStatus();
+    });
+    return () => { active = false; };
+  }, [loadStatus, navigate, session?.token, userId]);
 
   const handleToggle = async () => {
     if (!userId) return;
@@ -70,6 +77,7 @@ export default function ToggleAvailability() {
       });
 
       setIsOnline(Boolean(res.isOnline));
+      window.dispatchEvent(new Event('electrosl-electrician-status-change'));
       setMessage(
         res.message ||
           (nextState
@@ -77,7 +85,6 @@ export default function ToggleAvailability() {
             : 'You are now Offline.')
       );
 
-      // Automatically refresh live GPS coordinates when going Online
       if (nextState) {
         const freshCoords = await syncElectricianBrowserLocation(userId);
         if (freshCoords) {
@@ -106,7 +113,7 @@ export default function ToggleAvailability() {
         );
       } else {
         setError(
-          'Browser location permission denied or unavailable. You can pin your location on the map below instead.'
+          'Browser location permission denied or unavailable. Pin your location on the map below instead.'
         );
       }
     } finally {
@@ -141,139 +148,102 @@ export default function ToggleAvailability() {
   };
 
   return (
-    <div className="availability-page">
-      <Link to="/electrician/dashboard" className="back-link">
-        ← Back to Dashboard
-      </Link>
-
-      <h1>My Availability &amp; Live Location</h1>
-      <p>
-        Go online to receive job alerts within 10 km of your current service location.
-      </p>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', maxWidth: '880px' }}>
+      <PortalPageHeader
+        backTo="/electrician/dashboard"
+        backLabel="Back"
+        title="Availability & Live Service GPS"
+        status={isOnline ? 'Online' : 'Offline'}
+        subtitle="Go Online to receive customer dispatch alerts within 10 km of your active coordinates."
+      />
 
       {error && (
-        <div
-          style={{
-            maxWidth: '550px',
-            background: '#fee2e2',
-            color: '#b91c1c',
-            padding: '12px 16px',
-            borderRadius: '8px',
-            marginBottom: '16px',
-            fontSize: '14px',
-          }}
-        >
-          {error}
+        <div className="portal-banner portal-banner-alert">
+          <span>{error}</span>
         </div>
       )}
 
       {message && (
-        <div
-          style={{
-            maxWidth: '550px',
-            background: '#dcfce7',
-            color: '#166534',
-            padding: '12px 16px',
-            borderRadius: '8px',
-            marginBottom: '16px',
-            fontSize: '14px',
-          }}
-        >
-          {message}
+        <div className="portal-banner portal-banner-navy">
+          <span>{message}</span>
         </div>
       )}
 
-      {/* Online / Offline Status Card */}
-      <div className="availability-card" style={{ marginBottom: '22px' }}>
-        <div className="availability-status">
-          <span className={isOnline ? 'status-dot online' : 'status-dot offline'}></span>
-          <h2>{loading ? 'Checking status...' : isOnline ? 'You are Online' : 'You are Offline'}</h2>
+      <section className="portal-card">
+        <div className="portal-card-header">
+          <h2 className="portal-card-title">
+            {loading ? 'Checking dispatch status...' : isOnline ? 'You are Currently Online' : 'You are Currently Offline'}
+          </h2>
         </div>
 
         {verificationStatus && verificationStatus !== 'Approved' && (
-          <p style={{ color: '#b45309', fontWeight: 600, marginBottom: '12px' }}>
-            Verification Status: {verificationStatus} (Admin approval is required before going online)
-          </p>
+          <div className="portal-banner portal-banner-alert" style={{ marginBottom: '1rem' }}>
+            <span>
+              Verification Status: <strong>{verificationStatus}</strong> (Admin approval is required before switching Online)
+            </span>
+          </div>
         )}
 
-        <p>
+        <p style={{ margin: '0 0 1rem 0', color: '#0b2545' }}>
           {isOnline
-            ? 'You are active and can accept incoming job notifications near your current location.'
+            ? 'Your profile is active for incoming dispatch requests near your live service coordinates.'
             : 'You will not receive new job notifications while offline.'}
         </p>
 
         <button
-          className={
-            isOnline
-              ? 'availability-button offline-button'
-              : 'availability-button online-button'
-          }
+          type="button"
+          className={`portal-btn ${isOnline ? 'portal-btn-secondary' : 'portal-btn-primary'} portal-btn-lg`}
           onClick={handleToggle}
           disabled={loading || toggling}
         >
-          {toggling
-            ? 'Updating...'
-            : isOnline
-            ? 'Go Offline'
-            : 'Go Online'}
+          {toggling ? 'Updating...' : isOnline ? 'Switch to Offline' : 'Go Online'}
         </button>
-      </div>
+      </section>
 
-      {/* Live Service Location Card */}
-      <div className="availability-card">
-        <h2 style={{ marginTop: 0, marginBottom: '8px', color: '#1e293b' }}>
-          📍 Current Service Location
-        </h2>
-        <p style={{ marginBottom: '16px' }}>
-          Keep your location up to date whenever you move to a new area so nearby jobs match accurately.
+      <section className="portal-card">
+        <div className="portal-card-header">
+          <h2 className="portal-card-title">Current Service Location</h2>
+        </div>
+
+        <p style={{ margin: '0 0 0.85rem 0', color: '#0b2545' }}>
+          Keep your location updated whenever you relocate so customer requests match accurately.
         </p>
 
-        <div
-          style={{
-            background: '#f8fafc',
-            border: '1px solid #e2e8f0',
-            borderRadius: '8px',
-            padding: '12px 14px',
-            marginBottom: '16px',
-            fontSize: '14px',
-            color: '#334155',
-          }}
-        >
+        <div style={{ padding: '0.85rem 1rem', background: '#F8FAFC', border: '1px solid #CBD5E1', borderRadius: '6px', marginBottom: '1rem', fontSize: '0.84rem' }}>
           {currentCoords ? (
             <span>
-              <strong>Active Coordinates:</strong> {currentCoords.lat.toFixed(5)},{' '}
-              {currentCoords.lng.toFixed(5)}
+              <strong>Active Coordinates:</strong> {currentCoords.lat.toFixed(5)}, {currentCoords.lng.toFixed(5)}
             </span>
           ) : (
             <span>No active GPS coordinates saved yet.</span>
           )}
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem' }}>
           <button
             type="button"
-            className="primary-button"
+            className="portal-btn portal-btn-primary"
             onClick={handleRefreshGps}
             disabled={updatingLocation}
           >
-            {updatingLocation ? 'Updating Location...' : '📡 Update via Live GPS'}
+            {updatingLocation ? 'Updating Location...' : 'Update via Live GPS'}
           </button>
 
           <button
             type="button"
-            className="secondary-button"
+            className="portal-btn portal-btn-secondary"
             onClick={() => setShowMapPicker((prev) => !prev)}
           >
-            {showMapPicker ? 'Hide Map Picker' : '🗺️ Pin Location on Map'}
+            {showMapPicker ? 'Hide Map Picker' : 'Pin Location on Map'}
           </button>
         </div>
 
         {showMapPicker && (
-          <div style={{ marginTop: '16px' }}>
+          <div style={{ marginTop: '1rem' }}>
             <LocationPicker onLocationSelect={handleMapLocationSelect} />
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }

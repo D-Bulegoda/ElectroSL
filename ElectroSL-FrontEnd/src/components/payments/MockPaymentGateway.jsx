@@ -1,29 +1,34 @@
-import { useCallback, useEffect, useState } from "react";
-import { getCheckoutSummary, processPayment } from "../../services/mockPaymentService";
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { PortalStatusPill } from '../portal/PortalPageHeader';
+import { CheckIcon, ShieldCheckIcon } from '../portal/PortalIcons';
+import { getCheckoutSummary, processPayment } from '../../services/mockPaymentService';
+import { formatCardCvv, formatCardExpiry, formatCardNumber, validateMockCard } from './cardUtils';
 
 export default function MockPaymentGateway({ jobId = 1, onSuccess }) {
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [paymentMethod, setPaymentMethod] = useState("FullDigital");
-  const [cardNumber, setCardNumber] = useState("4532 1100 2299 8844");
-  const [expiry, setExpiry] = useState("12/28");
-  const [cvv, setCvv] = useState("123");
+  const [paymentMethod, setPaymentMethod] = useState('OnlineCard');
+  const [cardholderName, setCardholderName] = useState('K. Perera');
+  const [cardNumber, setCardNumber] = useState('4532 1100 2299 8844');
+  const [cardExpiry, setCardExpiry] = useState('12/28');
+  const [cardCvv, setCardCvv] = useState('123');
 
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState('');
   const [receipt, setReceipt] = useState(null);
 
   const loadSummary = useCallback(async () => {
     setLoading(true);
-    setError("");
+    setError('');
     try {
       const data = await getCheckoutSummary(jobId);
       setSummary(data);
       if (!data.isPaymentEligible) {
-        setError(data.ineligibilityReason || "Job is not eligible for payment.");
+        setError(data.ineligibilityReason || 'Job is not eligible for payment.');
       }
     } catch (err) {
-      setError(err.message || "Failed to load authoritative checkout summary.");
+      setError(err.message || 'Failed to load authoritative checkout summary.');
     } finally {
       setLoading(false);
     }
@@ -39,254 +44,231 @@ export default function MockPaymentGateway({ jobId = 1, onSuccess }) {
 
   const handlePayment = async (e) => {
     e.preventDefault();
-    setError("");
+    setError('');
 
     if (!summary || !summary.isPaymentEligible) {
-      setError("Payment cannot proceed: Job is not eligible for checkout.");
+      setError('Payment cannot proceed: Job is not eligible for checkout.');
       return;
     }
 
-    setSubmitting(true);
+    if (paymentMethod === 'OnlineCard') {
+      const cardValidationError = validateMockCard({
+        cardholderName,
+        cardNumber,
+        cardExpiry,
+        cardCvv,
+      });
+      if (cardValidationError) {
+        setError(cardValidationError);
+        return;
+      }
+    }
 
+    setSubmitting(true);
     try {
       const result = await processPayment({
         jobId: Number(jobId),
         paymentMethod,
+        ...(paymentMethod === 'OnlineCard'
+          ? { cardholderName, cardNumber, cardExpiry, cardCvv }
+          : {}),
       });
 
       setReceipt(result);
       if (onSuccess) onSuccess(result);
     } catch (err) {
-      setError(err.message || "Payment processing failed.");
+      setError(err.message || 'Payment processing failed.');
     } finally {
       setSubmitting(false);
     }
   };
 
   if (receipt) {
+    const isCash = String(receipt.paymentMethod).toLowerCase() === 'cash';
     return (
-      <div
-        style={{
-          maxWidth: "440px",
-          padding: "24px",
-          borderRadius: "12px",
-          border: "1px solid #bbf7d0",
-          background: "#f0fdf4",
-        }}
-      >
-        <h3 style={{ margin: "0 0 12px 0", color: "#166534" }}>
-          ✅ Payment Successful
-        </h3>
-        <p style={{ margin: "6px 0", fontSize: "14px" }}>
-          <strong>Transaction ID:</strong> #{receipt.transactionId}
-        </p>
-        <p style={{ margin: "6px 0", fontSize: "14px" }}>
-          <strong>Payment Method:</strong> {receipt.paymentMethod}
-        </p>
-        <p style={{ margin: "6px 0", fontSize: "14px" }}>
-          <strong>Gross Job Value:</strong> LKR {Number(receipt.grossJobValue).toFixed(2)}
-        </p>
-        <p style={{ margin: "6px 0", fontSize: "14px" }}>
-          <strong>Amount Paid Online:</strong> LKR {Number(receipt.customerPaidOnline).toFixed(2)}
-        </p>
-        {receipt.paymentMethod === "CashSplit" ? (
-          <p style={{ margin: "6px 0", fontSize: "14px", color: "#047857" }}>
-            <strong>Direct Cash to Electrician:</strong> LKR {Number(receipt.customerDirectCash).toFixed(2)} (No wallet deduction or debt)
-          </p>
-        ) : (
-          <p style={{ margin: "6px 0", fontSize: "14px", color: "#047857" }}>
-            <strong>Electrician Wallet Credit (85%):</strong> LKR {Number(receipt.electricianEarnings).toFixed(2)}
-          </p>
-        )}
-        {receipt.updatedWalletBalance != null && (
-          <p style={{ margin: "6px 0", fontSize: "14px" }}>
-            <strong>Updated Electrician Wallet Balance:</strong> LKR {Number(receipt.updatedWalletBalance).toFixed(2)}
-          </p>
-        )}
-        <p style={{ margin: "12px 0 0 0", fontSize: "12px", color: "#64748b" }}>
-          Job status: <strong>{receipt.jobStatus}</strong> (Status preserved, not marked completed).
-        </p>
+      <div className="portal-pin-card" style={{ maxWidth: '520px' }}>
+        <div className="portal-card-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <ShieldCheckIcon size={18} color="#0A192F" />
+            <h3 className="portal-card-title">Digital Payment Receipt</h3>
+          </div>
+          <PortalStatusPill status="Paid" label="PAID" />
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.84rem', marginBottom: '1rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span>Transaction Reference</span>
+            <strong style={{ color: '#000000' }}>#{receipt.transactionId}</strong>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span>Payment Method</span>
+            <strong style={{ color: '#000000' }}>
+              {isCash ? 'Cash On-Site' : `Online Card${receipt.cardLast4 ? ` (**** ${receipt.cardLast4})` : ''}`}
+            </strong>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span>Agreed Labour Charge</span>
+            <strong>LKR {Number(receipt.labourCharge || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</strong>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span>Approved Equipment</span>
+            <strong>LKR {Number(receipt.equipmentTotal || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</strong>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid #CBD5E1', paddingTop: '0.5rem', fontSize: '0.95rem' }}>
+            <strong style={{ color: '#0A192F' }}>Grand Total</strong>
+            <strong style={{ color: '#000000' }}>LKR {Number(receipt.grossJobValue || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</strong>
+          </div>
+          <div style={{ padding: '0.65rem 0.85rem', background: '#F8FAFC', border: '1px solid #CBD5E1', borderRadius: '6px', marginTop: '0.25rem' }}>
+            {isCash ? (
+              <div>
+                Platform 15% commission (<strong>-LKR {Number(receipt.platformCommission || 0).toFixed(2)}</strong>) deducted from technician wallet.
+              </div>
+            ) : (
+              <div>
+                Technician 85% net share (<strong>+LKR {Number(receipt.electricianEarnings || 0).toFixed(2)}</strong>) credited to technician wallet.
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
+          <Link to={`/customer/review?jobId=${receipt.jobId}`} className="portal-btn portal-btn-primary">
+            Rate &amp; Review Electrician
+          </Link>
+          <Link to={`/customer/jobs?jobId=${receipt.jobId}`} className="portal-btn portal-btn-secondary">
+            Back to Job Tracking
+          </Link>
+        </div>
       </div>
     );
   }
 
   return (
-    <form
-      onSubmit={handlePayment}
-      style={{
-        maxWidth: "440px",
-        padding: "24px",
-        borderRadius: "12px",
-        border: "1px solid #e2e8f0",
-        background: "#fff",
-        boxShadow: "0 4px 12px rgba(0,0,0,0.06)",
-      }}
-    >
-      <h3 style={{ marginTop: 0 }}>ElectroSL Secure Checkout</h3>
-      <p style={{ fontSize: "13px", color: "#64748b", marginTop: "-8px" }}>
-        Authoritative Job #{jobId} Settlement
-      </p>
+    <form onSubmit={handlePayment} className="portal-card" style={{ maxWidth: '500px' }}>
+      <div className="portal-card-header">
+        <div>
+          <h3 className="portal-card-title">ElectroSL Mock Payment Gateway</h3>
+          <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.76rem', color: '#0b2545' }}>
+            Authoritative Job #{jobId} Settlement
+          </p>
+        </div>
+        <PortalStatusPill status={summary?.jobStatus || 'Pending'} />
+      </div>
 
       {loading ? (
-        <p style={{ fontSize: "13px", color: "#64748b" }}>Loading server checkout details...</p>
+        <p style={{ fontSize: '0.82rem', color: '#0b2545' }}>Loading authoritative checkout invoice...</p>
       ) : summary ? (
-        <div
-          style={{
-            background: "#f8fafc",
-            padding: "12px 14px",
-            borderRadius: "8px",
-            marginBottom: "16px",
-            fontSize: "13px",
-            border: "1px solid #e2e8f0",
-          }}
-        >
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "4px" }}>
-            <span>Agreed Labour Charge:</span>
-            <strong>
-              {summary.labourCharge != null ? `LKR ${Number(summary.labourCharge).toFixed(2)}` : "Pending Admin Quote"}
-            </strong>
+        <div style={{ background: '#F8FAFC', border: '1px solid #CBD5E1', borderRadius: '6px', padding: '0.85rem', marginBottom: '1rem', fontSize: '0.82rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.35rem' }}>
+            <span>Agreed Labour Charge</span>
+            <strong>{summary.labourCharge != null ? `LKR ${Number(summary.labourCharge).toFixed(2)}` : 'Pending Quote'}</strong>
           </div>
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "4px" }}>
-            <span>Billable Equipment:</span>
-            <strong>LKR {Number(summary.billableEquipmentTotal).toFixed(2)}</strong>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.35rem' }}>
+            <span>Approved Equipment</span>
+            <strong>LKR {Number(summary.billableEquipmentTotal || 0).toFixed(2)}</strong>
           </div>
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              fontWeight: "bold",
-              borderTop: "1px solid #cbd5e1",
-              paddingTop: "6px",
-              marginTop: "4px",
-              color: "#1e293b",
-            }}
-          >
-            <span>Total GMV:</span>
-            <span>LKR {Number(summary.grossJobValue).toFixed(2)}</span>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, borderTop: '1px solid #CBD5E1', paddingTop: '0.45rem', color: '#000000' }}>
+            <span>Grand Total</span>
+            <span>LKR {Number(summary.grossJobValue || 0).toFixed(2)}</span>
           </div>
         </div>
       ) : null}
 
       {error && (
-        <div
-          style={{
-            padding: "10px",
-            marginBottom: "12px",
-            borderRadius: "8px",
-            background: "#fef2f2",
-            color: "#b91c1c",
-            fontSize: "13px",
-          }}
-        >
-          ⚠️ {error}
+        <div className="portal-banner portal-banner-alert" style={{ marginBottom: '1rem' }}>
+          <span>{error}</span>
         </div>
       )}
 
-      {/* Payment Method Selector */}
-      <div style={{ marginBottom: "14px" }}>
-        <label style={{ display: "block", fontSize: "13px", fontWeight: "600", marginBottom: "6px" }}>
-          Select Payment Method
-        </label>
+      <div className="portal-form-group">
+        <label className="portal-label">Select Payment Method</label>
         <select
+          className="portal-select"
           value={paymentMethod}
-          onChange={(e) => setPaymentMethod(e.target.value)}
+          onChange={(e) => {
+            setPaymentMethod(e.target.value);
+            setError('');
+          }}
           disabled={submitting || (summary && !summary.isPaymentEligible)}
-          style={{ width: "100%", padding: "8px", borderRadius: "6px", border: "1px solid #cbd5e1" }}
         >
-          <option value="FullDigital">FullDigital (Card / 100% Online)</option>
-          <option value="CashSplit">CashSplit (15% Online Platform Fee + 85% Cash on-site)</option>
+          <option value="OnlineCard">Online Card Payment (+85% Technician Credit)</option>
+          <option value="Cash">Cash On-Site (-15% Commission Debit)</option>
         </select>
       </div>
 
-      {paymentMethod === "FullDigital" && (
+      {paymentMethod === 'OnlineCard' && (
         <>
-          <div style={{ marginBottom: "12px" }}>
-            <label style={{ display: "block", fontSize: "13px", fontWeight: "600" }}>
-              Card Number (Simulation)
-            </label>
+          <div className="portal-form-group">
+            <label className="portal-label">Cardholder Name</label>
             <input
+              className="portal-input"
               type="text"
-              required
-              value={cardNumber}
-              onChange={(e) => setCardNumber(e.target.value)}
+              value={cardholderName}
+              onChange={(e) => setCardholderName(e.target.value)}
               disabled={submitting}
-              style={{ width: "100%", padding: "8px", marginTop: "4px", borderRadius: "6px", border: "1px solid #cbd5e1" }}
+              required
             />
           </div>
 
-          <div style={{ display: "flex", gap: "10px", marginBottom: "16px" }}>
-            <div style={{ flex: 1 }}>
-              <label style={{ display: "block", fontSize: "13px", fontWeight: "600" }}>
-                Expiry
-              </label>
+          <div className="portal-form-group">
+            <label className="portal-label">Card Number (XXXX XXXX XXXX XXXX)</label>
+            <input
+              className="portal-input"
+              type="text"
+              inputMode="numeric"
+              value={cardNumber}
+              onChange={(e) => setCardNumber(formatCardNumber(e.target.value))}
+              maxLength={19}
+              disabled={submitting}
+              required
+            />
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '1rem' }}>
+            <div className="portal-form-group" style={{ marginBottom: 0 }}>
+              <label className="portal-label">Expiry (MM/YY)</label>
               <input
+                className="portal-input"
                 type="text"
-                required
-                value={expiry}
-                onChange={(e) => setExpiry(e.target.value)}
+                inputMode="numeric"
+                value={cardExpiry}
+                onChange={(e) => setCardExpiry(formatCardExpiry(e.target.value))}
+                maxLength={5}
                 disabled={submitting}
-                style={{ width: "100%", padding: "8px", marginTop: "4px", borderRadius: "6px", border: "1px solid #cbd5e1" }}
+                required
               />
             </div>
-            <div style={{ flex: 1 }}>
-              <label style={{ display: "block", fontSize: "13px", fontWeight: "600" }}>
-                CVV
-              </label>
+            <div className="portal-form-group" style={{ marginBottom: 0 }}>
+              <label className="portal-label">CVV (3 digits)</label>
               <input
+                className="portal-input"
                 type="password"
-                maxLength={4}
-                required
-                value={cvv}
-                onChange={(e) => setCvv(e.target.value)}
+                inputMode="numeric"
+                value={cardCvv}
+                onChange={(e) => setCardCvv(formatCardCvv(e.target.value))}
+                maxLength={3}
                 disabled={submitting}
-                style={{ width: "100%", padding: "8px", marginTop: "4px", borderRadius: "6px", border: "1px solid #cbd5e1" }}
+                required
               />
             </div>
           </div>
         </>
       )}
 
-      {paymentMethod === "CashSplit" && summary && (
-        <div
-          style={{
-            padding: "10px 12px",
-            borderRadius: "6px",
-            background: "#eff6ff",
-            border: "1px solid #bfdbfe",
-            marginBottom: "16px",
-            fontSize: "12px",
-            color: "#1e40af",
-          }}
-        >
-          <strong>CashSplit Breakdown:</strong>
-          <br />
-          • Pay 15% platform commission (LKR {Number(summary.pricingOptions.cashSplit.customerPaysOnline).toFixed(2)}) online now.
-          <br />
-          • Pay 85% (LKR {Number(summary.pricingOptions.cashSplit.customerPaysCash).toFixed(2)}) directly to electrician in cash.
-          <br />
-          • Zero wallet deduction or debt.
-        </div>
-      )}
-
       <button
         type="submit"
+        className="portal-btn portal-btn-primary portal-btn-lg"
+        style={{ width: '100%' }}
         disabled={submitting || loading || !summary?.isPaymentEligible}
-        style={{
-          width: "100%",
-          padding: "10px",
-          borderRadius: "8px",
-          border: "none",
-          background: submitting || !summary?.isPaymentEligible ? "#94a3b8" : "#2563eb",
-          color: "#fff",
-          fontWeight: "600",
-          cursor: submitting || !summary?.isPaymentEligible ? "not-allowed" : "pointer",
-        }}
       >
-        {submitting
-          ? "Processing..."
-          : paymentMethod === "CashSplit"
-          ? `Pay Platform Fee (LKR ${Number(summary?.pricingOptions?.cashSplit?.customerPaysOnline || 0).toFixed(2)})`
-          : `Pay Online (LKR ${Number(summary?.grossJobValue || 0).toFixed(2)})`}
+        <CheckIcon size={15} color="#FFFFFF" />
+        <span>
+          {submitting
+            ? 'Processing Settlement...'
+            : paymentMethod === 'Cash'
+            ? `Record Cash On-Site (LKR ${Number(summary?.grossJobValue || 0).toFixed(2)})`
+            : `Pay LKR ${Number(summary?.grossJobValue || 0).toFixed(2)} via Card`}
+        </span>
       </button>
     </form>
   );

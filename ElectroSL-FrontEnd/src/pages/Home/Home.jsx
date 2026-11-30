@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import './Home.css';
 
 export default function Home() {
@@ -527,8 +527,8 @@ export default function Home() {
         <div className="home-footer-inner">
           <div className="home-footer-left">
             <span>© 2026 ElectroSL. All rights reserved.</span>
-            <a href="#safety">Safety Policy</a>
-            <a href="#services">Terms of Service</a>
+            <Link to="/safety-policy">Safety Policy</Link>
+            <Link to="/terms-of-service">Terms of Service</Link>
           </div>
           <span>230V AC Certified Service Network</span>
         </div>
