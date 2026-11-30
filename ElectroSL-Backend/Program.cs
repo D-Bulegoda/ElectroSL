@@ -140,6 +140,7 @@ builder.Services.AddScoped<IMatchingService, MatchingService>();
 builder.Services.AddScoped<IMediaStorageService,
     LocalMediaStorageService>();
 builder.Services.AddScoped<DistanceCalculationService>();
+builder.Services.AddScoped<JobPricingService>();
 builder.Services.AddScoped<WalletService>();
 builder.Services.AddScoped<IAdminFinancialService, AdminFinancialService>();
 builder.Services.AddScoped<IPaymentProcessingService, PaymentProcessingService>();
@@ -148,14 +149,15 @@ builder.Services.AddScoped<INotificationService,
 
 builder.Services.AddSignalR();
 
-// 6. CORS policy
+// 6. CORS policy (Allows localhost and Vercel production/preview domains)
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policy =>
         policy
-            .WithOrigins(
-                "http://localhost:5173",
-                "http://localhost:3000")
+            .SetIsOriginAllowed(origin =>
+                Uri.TryCreate(origin, UriKind.Absolute, out var uri) &&
+                (uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
+                 uri.Host.EndsWith(".vercel.app", StringComparison.OrdinalIgnoreCase)))
             .AllowAnyMethod()
             .AllowAnyHeader()
             .AllowCredentials());
