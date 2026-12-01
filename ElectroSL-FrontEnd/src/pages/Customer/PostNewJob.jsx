@@ -27,6 +27,10 @@ export default function PostNewJob() {
   const [loadingTechs, setLoadingTechs] = useState(true);
 
   const [location, setLocation] = useState(null);
+  const [locationSource, setLocationSource] = useState(''); // 'live' | 'permanent' | 'map'
+  const [isLocating, setIsLocating] = useState(false);
+  const [locationError, setLocationError] = useState('');
+
   const [, setImage] = useState(null);
   const [, setAudio] = useState(null);
   const [message, setMessage] = useState('');
@@ -60,11 +64,57 @@ export default function PostNewJob() {
     });
   };
 
+  const handleMapLocationSelect = (coords) => {
+    setLocation(coords);
+    setLocationSource('map');
+    setLocationError('');
+    setError('');
+  };
+
   const handleUsePermanentPin = () => {
     if (savedProfile.permanentLocation) {
       setLocation(savedProfile.permanentLocation);
+      setLocationSource('permanent');
+      setLocationError('');
       setError('');
     }
+  };
+
+  const handleUseLiveLocation = () => {
+    if (!navigator.geolocation) {
+      setLocationError('Your browser does not support Live GPS Location. Please select your location on the map.');
+      return;
+    }
+
+    setIsLocating(true);
+    setLocationError('');
+    setError('');
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const lat = Number(position.coords.latitude.toFixed(6));
+        const lng = Number(position.coords.longitude.toFixed(6));
+
+        setLocation({ lat, lng });
+        setLocationSource('live');
+        setIsLocating(false);
+      },
+      (geoError) => {
+        setIsLocating(false);
+        if (geoError.code === 1) {
+          setLocationError('Location permission denied. Please allow Location access in your browser settings or pin on the map.');
+        } else if (geoError.code === 3) {
+          setLocationError('GPS request timed out. Please move to an open area or pin your location manually on the map.');
+        } else {
+          setLocationError('Unable to detect your live location. Please check device GPS/internet or pin on the map.');
+        }
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 0,
+      }
+    );
   };
 
   const handleSubmit = async (e) => {
@@ -84,7 +134,7 @@ export default function PostNewJob() {
     }
 
     if (!location) {
-      setError('Please select the job location on the map.');
+      setError('Please select the job location on the map or use your Live GPS Location.');
       return;
     }
 
@@ -131,6 +181,9 @@ export default function PostNewJob() {
       setLoading(false);
     }
   };
+
+  const pinnedLat = location ? (location.lat ?? location.latitude) : null;
+  const pinnedLng = location ? (location.lng ?? location.longitude) : null;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', maxWidth: '960px' }}>
@@ -342,22 +395,33 @@ export default function PostNewJob() {
         </section>
 
         <section className="portal-card">
-          <div className="portal-card-header">
+          <div className="portal-card-header" style={{ flexWrap: 'wrap', gap: '0.65rem' }}>
             <div>
               <h2 className="portal-card-title">3. Job Location</h2>
               <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.78rem', color: '#0b2545' }}>
-                Select the exact site where the electrician needs to attend.
+                Use your current GPS location or select the exact site on the map.
               </p>
             </div>
-            {savedProfile.permanentLocation && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
               <button
                 type="button"
-                onClick={handleUsePermanentPin}
-                className="portal-btn portal-btn-secondary portal-btn-sm"
+                onClick={handleUseLiveLocation}
+                disabled={isLocating}
+                className="portal-btn portal-btn-primary portal-btn-sm"
               >
-                Use Permanent Map Pin
+                {isLocating ? '📡 Detecting GPS...' : '📍 Use My Live Location'}
               </button>
-            )}
+
+              {savedProfile.permanentLocation && (
+                <button
+                  type="button"
+                  onClick={handleUsePermanentPin}
+                  className="portal-btn portal-btn-secondary portal-btn-sm"
+                >
+                  Use Permanent Map Pin
+                </button>
+              )}
+            </div>
           </div>
 
           {(savedProfile.permanentAddress || savedProfile.permanentDistrict) && (
@@ -367,11 +431,43 @@ export default function PostNewJob() {
             </div>
           )}
 
-          <LocationPicker onLocationSelect={setLocation} />
+          {locationError && (
+            <div className="portal-banner portal-banner-alert" style={{ marginBottom: '0.85rem' }}>
+              <span>{locationError}</span>
+            </div>
+          )}
 
-          {location && (
-            <div style={{ marginTop: '0.75rem' }}>
-              <span className="portal-badge portal-badge-navy">Location Pinned</span>
+          <LocationPicker
+            selectedLocation={location}
+            onLocationSelect={handleMapLocationSelect}
+          />
+
+          {location && pinnedLat != null && pinnedLng != null && (
+            <div
+              style={{
+                marginTop: '0.75rem',
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: '0.65rem',
+                padding: '0.6rem 0.85rem',
+                background: '#F0F9FF',
+                border: '1px solid #BAE6FD',
+                borderRadius: '6px',
+                fontSize: '0.82rem',
+                color: '#0C4A6E',
+              }}
+            >
+              <span className="portal-badge portal-badge-navy">
+                {locationSource === 'live'
+                  ? 'Live GPS Pinned'
+                  : locationSource === 'permanent'
+                  ? 'Permanent Pin Selected'
+                  : 'Location Pinned'}
+              </span>
+              <span>
+                <strong>Lat:</strong> {Number(pinnedLat).toFixed(6)}, <strong>Lng:</strong> {Number(pinnedLng).toFixed(6)}
+              </span>
             </div>
           )}
         </section>
