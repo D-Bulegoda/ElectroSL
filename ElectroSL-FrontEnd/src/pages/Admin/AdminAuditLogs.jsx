@@ -11,6 +11,52 @@ import {
 } from '../../components/admin/AdminIcons';
 import './admin.css';
 
+const EMPTY_FILTERS = {
+  search: '',
+  actionType: '',
+  entityType: '',
+  adminUserId: '',
+  startDateUtc: '',
+  endDateUtc: ''
+};
+
+const ACTION_LABELS = {
+  UserActivated: 'User Activated',
+  UserDeactivated: 'User Deactivated',
+  UserSuspended: 'User Suspended',
+  UserRestored: 'User Restored',
+  TechnicianApproved: 'Technician Approved',
+  SimulatorOverrideApproved: 'Technician Approved (Override)',
+  TechnicianRejected: 'Technician Rejected',
+  TechnicianRevoked: 'Technician Revoked',
+  CatalogItemCreated: 'Equipment Added',
+  CatalogItemUpdated: 'Equipment Updated',
+  CatalogPriceChanged: 'Equipment Price Changed',
+  CatalogItemDeactivated: 'Equipment Deactivated',
+  CatalogItemActivated: 'Equipment Activated',
+  ClaimApproved: 'Claim Approved',
+  ClaimRejected: 'Claim Rejected',
+  JobAssigned: 'Job Assigned',
+  JobReassigned: 'Job Reassigned',
+  JobCancelled: 'Job Cancelled',
+  JobDisputeResolved: 'Dispute Resolved',
+  JobAgreedLabourSet: 'Agreed Labour Updated',
+  PayoutRecorded: 'Payout Recorded',
+  PayoutReversed: 'Payout Cancelled',
+  WalletAdjustedCredit: 'Balance Added',
+  WalletAdjustedDebit: 'Balance Deducted'
+};
+
+const ENTITY_LABELS = {
+  User: 'User',
+  ElectricianProfile: 'Technician',
+  EquipmentCatalog: 'Equipment',
+  JobUsedEquipment: 'Equipment Claim',
+  Job: 'Job',
+  TechnicianPayoutRecord: 'Payout',
+  WalletTransaction: 'Balance Adjustment'
+};
+
 const AdminAuditLogs = () => {
   const [logs, setLogs] = useState([]);
   const [pagination, setPagination] = useState({
@@ -23,34 +69,25 @@ const AdminAuditLogs = () => {
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
 
-  // Filters state
-  const [filters, setFilters] = useState({
-    search: '',
-    actionType: '',
-    entityType: '',
-    adminUserId: '',
-    startDateUtc: '',
-    endDateUtc: ''
-  });
-
-  // Selected Log Detail Modal
   const [selectedLog, setSelectedLog] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
 
-  const fetchAuditLogs = useCallback(async (page = 1) => {
+  const fetchAuditLogs = useCallback(async (page = 1, overrideFilters = null) => {
+    const activeFilters = overrideFilters || filters;
     try {
       setLoading(true);
       setError(null);
       const res = await adminService.getAdminAuditLogs({
         page,
         pageSize: pagination.pageSize,
-        search: filters.search.trim(),
-        actionType: filters.actionType,
-        entityType: filters.entityType,
-        adminUserId: filters.adminUserId ? parseInt(filters.adminUserId, 10) : null,
-        startDateUtc: filters.startDateUtc,
-        endDateUtc: filters.endDateUtc
+        search: activeFilters.search.trim(),
+        actionType: activeFilters.actionType,
+        entityType: activeFilters.entityType,
+        adminUserId: activeFilters.adminUserId ? parseInt(activeFilters.adminUserId, 10) : null,
+        startDateUtc: activeFilters.startDateUtc,
+        endDateUtc: activeFilters.endDateUtc
       });
 
       if (res) {
@@ -66,7 +103,7 @@ const AdminAuditLogs = () => {
       }
     } catch (err) {
       console.error('Failed to load audit logs:', err);
-      setError(err.message || 'Failed to retrieve administrative audit logs.');
+      setError(err.message || 'Unable to load audit logs.');
     } finally {
       setLoading(false);
     }
@@ -81,249 +118,194 @@ const AdminAuditLogs = () => {
   }, [fetchAuditLogs]);
 
   const handleResetFilters = () => {
-    setFilters({
-      search: '',
-      actionType: '',
-      entityType: '',
-      adminUserId: '',
-      startDateUtc: '',
-      endDateUtc: ''
-    });
+    setFilters(EMPTY_FILTERS);
+    fetchAuditLogs(1, EMPTY_FILTERS);
   };
 
-  const handleOpenDetailModal = (log) => {
-    setSelectedLog(log);
-    setModalOpen(true);
+  const getActionBadgeClass = (actionType) => {
+    if (
+      actionType === 'UserActivated' ||
+      actionType === 'UserRestored' ||
+      actionType === 'TechnicianApproved' ||
+      actionType === 'SimulatorOverrideApproved' ||
+      actionType === 'CatalogItemActivated' ||
+      actionType === 'ClaimApproved' ||
+      actionType === 'WalletAdjustedCredit'
+    ) {
+      return 'finance-badge finance-badge-green';
+    }
+    if (
+      actionType === 'UserDeactivated' ||
+      actionType === 'UserSuspended' ||
+      actionType === 'TechnicianRejected' ||
+      actionType === 'TechnicianRevoked' ||
+      actionType === 'CatalogItemDeactivated' ||
+      actionType === 'ClaimRejected' ||
+      actionType === 'JobCancelled' ||
+      actionType === 'PayoutReversed' ||
+      actionType === 'WalletAdjustedDebit'
+    ) {
+      return 'finance-badge finance-badge-red';
+    }
+    if (actionType === 'CatalogPriceChanged' || actionType === 'JobDisputeResolved') {
+      return 'finance-badge finance-badge-orange';
+    }
+    return 'finance-badge finance-badge-blue';
   };
 
-  // Helper for rendering Action Type Badges
-  const renderActionBadge = (actionType) => {
-    let bg = '#eff6ff';
-    let text = '#1d4ed8';
-    let border = '#bfdbfe';
+  const renderActionBadge = (actionType) => (
+    <span className={getActionBadgeClass(actionType)}>
+      {ACTION_LABELS[actionType] || actionType}
+    </span>
+  );
 
-    // Users
-    if (actionType === 'UserActivated' || actionType === 'UserRestored') {
-      bg = '#ecfdf5'; text = '#065f46'; border = '#a7f3d0';
-    } else if (actionType === 'UserDeactivated' || actionType === 'UserSuspended') {
-      bg = '#fef2f2'; text = '#991b1b'; border = '#fecaca';
+  const renderStateSnapshot = (jsonString) => {
+    if (!jsonString) {
+      return <span style={{ color: '#94a3b8', fontSize: '0.8rem' }}>None</span>;
     }
-    // Technicians
-    else if (actionType === 'TechnicianApproved' || actionType === 'SimulatorOverrideApproved') {
-      bg = '#f0fdf4'; text = '#15803d'; border = '#bbf7d0';
-    } else if (actionType === 'TechnicianRejected' || actionType === 'TechnicianRevoked') {
-      bg = '#fff1f2'; text = '#be123c'; border = '#fecdd3';
-    }
-    // Catalog & Claims
-    else if (actionType === 'CatalogItemCreated' || actionType === 'CatalogItemActivated' || actionType === 'ClaimApproved') {
-      bg = '#ecfeff'; text = '#0e7490'; border = '#a5f3fc';
-    } else if (actionType === 'CatalogPriceChanged') {
-      bg = '#fffbeb'; text = '#b45309'; border = '#fde68a';
-    } else if (actionType === 'CatalogItemDeactivated' || actionType === 'ClaimRejected') {
-      bg = '#fef2f2'; text = '#991b1b'; border = '#fecaca';
-    }
-    // Jobs
-    else if (actionType === 'JobAssigned' || actionType === 'JobReassigned') {
-      bg = '#eff6ff'; text = '#2563eb'; border = '#bfdbfe';
-    } else if (actionType === 'JobCancelled') {
-      bg = '#fef2f2'; text = '#dc2626'; border = '#fecaca';
-    } else if (actionType === 'JobDisputeResolved') {
-      bg = '#faf5ff'; text = '#6b21a8'; border = '#e9d5ff';
-    } else if (actionType === 'JobAgreedLabourSet') {
-      bg = '#f0fdfa'; text = '#0f766e'; border = '#99f6e4';
-    }
-    // Financial
-    else if (actionType === 'PayoutRecorded') {
-      bg = '#eff6ff'; text = '#1e40af'; border = '#93c5fd';
-    } else if (actionType === 'PayoutReversed') {
-      bg = '#f3e8ff'; text = '#6b21a8'; border = '#d8b4fe';
-    } else if (actionType === 'WalletAdjustedCredit') {
-      bg = '#ecfdf5'; text = '#047857'; border = '#6ee7b7';
-    } else if (actionType === 'WalletAdjustedDebit') {
-      bg = '#ffe4e6'; text = '#9f1239'; border = '#fda4af';
-    }
-
-    return (
-      <span
-        style={{
-          display: 'inline-block',
-          padding: '0.2rem 0.5rem',
-          borderRadius: '4px',
-          fontSize: '0.72rem',
-          fontWeight: 600,
-          backgroundColor: bg,
-          color: text,
-          border: `1px solid ${border}`,
-          whiteSpace: 'nowrap'
-        }}
-      >
-        {actionType}
-      </span>
-    );
-  };
-
-  // Helper for rendering JSON strings safely
-  const renderFormattedJson = (jsonString) => {
-    if (!jsonString) return <span style={{ color: '#94a3b8' }}>None</span>;
     try {
       const parsed = JSON.parse(jsonString);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const entries = Object.entries(parsed);
+        if (entries.length === 0) {
+          return <span style={{ color: '#94a3b8', fontSize: '0.8rem' }}>None</span>;
+        }
+        return (
+          <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '4px', padding: '0.5rem 0.75rem', display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+            {entries.map(([key, val]) => (
+              <div key={key} style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem', fontSize: '0.78rem' }}>
+                <span style={{ color: '#64748b', fontWeight: 500 }}>{key}</span>
+                <span style={{ color: '#0f172a', fontWeight: 600, textAlign: 'right', wordBreak: 'break-word' }}>
+                  {val === null || val === undefined ? '—' : typeof val === 'object' ? JSON.stringify(val) : String(val)}
+                </span>
+              </div>
+            ))}
+          </div>
+        );
+      }
       return (
-        <pre
-          style={{
-            margin: 0,
-            padding: '0.65rem 0.85rem',
-            backgroundColor: '#0b1528',
-            color: '#38bdf8',
-            borderRadius: '4px',
-            fontSize: '0.75rem',
-            fontFamily: 'Consolas, monospace',
-            overflowX: 'auto',
-            maxHeight: '220px'
-          }}
-        >
+        <pre style={{ margin: 0, padding: '0.6rem 0.75rem', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '4px', fontSize: '0.75rem', overflowX: 'auto' }}>
           {JSON.stringify(parsed, null, 2)}
         </pre>
       );
     } catch {
       return (
-        <pre
-          style={{
-            margin: 0,
-            padding: '0.65rem 0.85rem',
-            backgroundColor: '#f1f5f9',
-            color: '#334155',
-            borderRadius: '4px',
-            fontSize: '0.75rem',
-            fontFamily: 'Consolas, monospace',
-            overflowX: 'auto'
-          }}
-        >
+        <div style={{ padding: '0.6rem 0.75rem', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '4px', fontSize: '0.78rem', color: '#334155' }}>
           {jsonString}
-        </pre>
+        </div>
       );
     }
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', maxWidth: '1440px', margin: '0 auto', paddingBottom: '3rem' }}>
-      
+    <div className="finance-page">
       {/* Page Header */}
-      <div className="admin-page-header">
+      <div className="admin-page-header" style={{ marginBottom: 0 }}>
         <div>
-          <h1 className="admin-page-title" style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-            <HistoryIcon size={22} color="#2563eb" />
-            Administrative Audit Trail
-          </h1>
+          <h1 className="admin-page-title">Audit Logs</h1>
           <p className="admin-page-subtitle">
-            Unified, immutable, append-only security log recording sensitive administrative state mutations across all platform subsystems.
+            View a record of administrative actions across the platform.
           </p>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <button
-            type="button"
-            className="admin-btn admin-btn-secondary"
-            onClick={() => fetchAuditLogs(pagination.page)}
-            disabled={loading}
-          >
-            <RefreshCwIcon size={14} style={{ animation: loading ? 'spin 1s linear infinite' : 'none' }} />
-            Refresh Audit Logs
-          </button>
-        </div>
+        <button
+          type="button"
+          className="admin-btn admin-btn-secondary"
+          onClick={() => fetchAuditLogs(pagination.page)}
+          disabled={loading}
+        >
+          <RefreshCwIcon size={14} />
+          Refresh
+        </button>
       </div>
 
       {error && (
-        <div style={{ padding: '0.85rem 1rem', backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '6px', color: '#991b1b', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <AlertTriangleIcon size={16} color="#dc2626" />
+        <div className="finance-alert finance-alert-error">
+          <AlertTriangleIcon size={16} color="#dc2626" style={{ flexShrink: 0, marginTop: '0.1rem' }} />
           <span>{error}</span>
         </div>
       )}
 
       {/* Filter Toolbar */}
       <div className="admin-card" style={{ padding: '1rem' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem', alignItems: 'end' }}>
-          
-          {/* Search */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem', alignItems: 'end' }}>
           <div className="admin-form-group">
             <label className="admin-label">Search</label>
             <input
               type="text"
               className="admin-input"
-              placeholder="Search description, admin, ID, reason..."
+              placeholder="Search admin, description, reason..."
               value={filters.search}
               onChange={(e) => setFilters({ ...filters, search: e.target.value })}
               onKeyDown={(e) => { if (e.key === 'Enter') fetchAuditLogs(1); }}
             />
           </div>
 
-          {/* Action Type */}
           <div className="admin-form-group">
-            <label className="admin-label">Action Type</label>
+            <label className="admin-label">Action</label>
             <select
               className="admin-select"
               value={filters.actionType}
               onChange={(e) => setFilters({ ...filters, actionType: e.target.value })}
             >
-              <option value="">All Action Types</option>
-              <optgroup label="User Account Operations">
+              <option value="">All Actions</option>
+              <optgroup label="Users">
                 <option value="UserActivated">User Activated</option>
                 <option value="UserDeactivated">User Deactivated</option>
                 <option value="UserSuspended">User Suspended</option>
                 <option value="UserRestored">User Restored</option>
               </optgroup>
-              <optgroup label="Technician Review Operations">
+              <optgroup label="Technicians">
                 <option value="TechnicianApproved">Technician Approved</option>
-                <option value="SimulatorOverrideApproved">Simulator Override Approved</option>
+                <option value="SimulatorOverrideApproved">Technician Approved (Override)</option>
                 <option value="TechnicianRejected">Technician Rejected</option>
                 <option value="TechnicianRevoked">Technician Revoked</option>
               </optgroup>
-              <optgroup label="Equipment & Catalog Operations">
-                <option value="CatalogItemCreated">Catalog Item Created</option>
-                <option value="CatalogItemUpdated">Catalog Item Updated</option>
-                <option value="CatalogPriceChanged">Catalog Price Changed</option>
-                <option value="CatalogItemDeactivated">Catalog Item Deactivated</option>
-                <option value="CatalogItemActivated">Catalog Item Activated</option>
-                <option value="ClaimApproved">Equipment Claim Approved</option>
-                <option value="ClaimRejected">Equipment Claim Rejected</option>
+              <optgroup label="Equipment &amp; Claims">
+                <option value="CatalogItemCreated">Equipment Added</option>
+                <option value="CatalogItemUpdated">Equipment Updated</option>
+                <option value="CatalogPriceChanged">Equipment Price Changed</option>
+                <option value="CatalogItemDeactivated">Equipment Deactivated</option>
+                <option value="CatalogItemActivated">Equipment Activated</option>
+                <option value="ClaimApproved">Claim Approved</option>
+                <option value="ClaimRejected">Claim Rejected</option>
               </optgroup>
-              <optgroup label="Job Dispatch Operations">
+              <optgroup label="Jobs">
                 <option value="JobAssigned">Job Assigned</option>
                 <option value="JobReassigned">Job Reassigned</option>
                 <option value="JobCancelled">Job Cancelled</option>
-                <option value="JobDisputeResolved">Job Dispute Resolved</option>
-                <option value="JobAgreedLabourSet">Job Agreed Labour Set</option>
+                <option value="JobDisputeResolved">Dispute Resolved</option>
+                <option value="JobAgreedLabourSet">Agreed Labour Updated</option>
               </optgroup>
-              <optgroup label="Financial & Wallet Operations">
-                <option value="PayoutRecorded">Bank Payout Recorded</option>
-                <option value="PayoutReversed">Bank Payout Reversed</option>
-                <option value="WalletAdjustedCredit">Wallet Credit Adjustment</option>
-                <option value="WalletAdjustedDebit">Wallet Debit Adjustment</option>
+              <optgroup label="Finance">
+                <option value="PayoutRecorded">Payout Recorded</option>
+                <option value="PayoutReversed">Payout Cancelled</option>
+                <option value="WalletAdjustedCredit">Balance Added</option>
+                <option value="WalletAdjustedDebit">Balance Deducted</option>
               </optgroup>
             </select>
           </div>
 
-          {/* Entity Type */}
           <div className="admin-form-group">
-            <label className="admin-label">Entity Subsystem</label>
+            <label className="admin-label">Category</label>
             <select
               className="admin-select"
               value={filters.entityType}
               onChange={(e) => setFilters({ ...filters, entityType: e.target.value })}
             >
-              <option value="">All Entity Subsystems</option>
-              <option value="User">User</option>
-              <option value="ElectricianProfile">ElectricianProfile</option>
-              <option value="EquipmentCatalog">EquipmentCatalog</option>
-              <option value="JobUsedEquipment">JobUsedEquipment</option>
-              <option value="Job">Job</option>
-              <option value="TechnicianPayoutRecord">TechnicianPayoutRecord</option>
-              <option value="WalletTransaction">WalletTransaction</option>
+              <option value="">All Categories</option>
+              <option value="User">Users</option>
+              <option value="ElectricianProfile">Technicians</option>
+              <option value="EquipmentCatalog">Equipment</option>
+              <option value="JobUsedEquipment">Equipment Claims</option>
+              <option value="Job">Jobs</option>
+              <option value="TechnicianPayoutRecord">Payouts</option>
+              <option value="WalletTransaction">Balance Adjustments</option>
             </select>
           </div>
 
-          {/* Start Date */}
           <div className="admin-form-group">
-            <label className="admin-label">From Date (UTC)</label>
+            <label className="admin-label">From Date</label>
             <input
               type="date"
               className="admin-input"
@@ -332,9 +314,8 @@ const AdminAuditLogs = () => {
             />
           </div>
 
-          {/* End Date */}
           <div className="admin-form-group">
-            <label className="admin-label">To Date (UTC)</label>
+            <label className="admin-label">To Date</label>
             <input
               type="date"
               className="admin-input"
@@ -343,7 +324,6 @@ const AdminAuditLogs = () => {
             />
           </div>
 
-          {/* Buttons */}
           <div style={{ display: 'flex', gap: '0.5rem' }}>
             <button
               type="button"
@@ -363,106 +343,95 @@ const AdminAuditLogs = () => {
               Reset
             </button>
           </div>
-
         </div>
       </div>
 
       {/* Audit Log Table */}
       <div className="admin-table-wrapper">
-        <table className="admin-table">
-          <thead>
-            <tr>
-              <th style={{ width: '80px' }}>Log ID</th>
-              <th style={{ width: '160px' }}>Timestamp (Local)</th>
-              <th style={{ width: '180px' }}>Administrator</th>
-              <th style={{ width: '180px' }}>Action Type</th>
-              <th style={{ width: '160px' }}>Target Entity</th>
-              <th>Description</th>
-              <th style={{ width: '140px' }}>Client IP</th>
-              <th style={{ width: '80px', textAlign: 'center' }}>Details</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
+        <div className="finance-table-scroll">
+          <table className="admin-table">
+            <thead>
               <tr>
-                <td colSpan="8" style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
-                  <RefreshCwIcon size={18} color="#2563eb" style={{ animation: 'spin 1s linear infinite', marginRight: '0.5rem' }} />
-                  Retrieving immutable administrative audit logs...
-                </td>
+                <th style={{ width: '85px' }}>ID</th>
+                <th style={{ width: '155px' }}>Date</th>
+                <th style={{ width: '175px' }}>Admin</th>
+                <th style={{ width: '175px' }}>Action</th>
+                <th style={{ width: '145px' }}>Target</th>
+                <th>Details</th>
+                <th style={{ width: '90px', textAlign: 'center' }}>View</th>
               </tr>
-            ) : logs.length === 0 ? (
-              <tr>
-                <td colSpan="8" style={{ textAlign: 'center', padding: '3rem', color: '#94a3b8' }}>
-                  No administrative audit records found matching the specified filters.
-                </td>
-              </tr>
-            ) : (
-              logs.map((log) => (
-                <tr key={log.auditLogId}>
-                  <td style={{ fontWeight: 600, color: '#334155' }}>
-                    #{log.auditLogId}
-                  </td>
-                  <td style={{ fontSize: '0.75rem', color: '#64748b', whiteSpace: 'nowrap' }} title={`UTC: ${log.createdAtUtc}`}>
-                    {formatDateTime(log.createdAtUtc)}
-                  </td>
-                  <td>
-                    <div style={{ fontWeight: 600, color: '#0f172a' }}>
-                      {log.adminName || log.AdminName || `Admin #${log.adminUserId ?? log.AdminUserId}`}
-                    </div>
-                    <div style={{ fontSize: '0.7rem', color: '#64748b' }}>
-                      {log.adminEmail || log.AdminEmail || `User ID: ${log.adminUserId ?? log.AdminUserId}`}
-                    </div>
-                  </td>
-                  <td>
-                    {renderActionBadge(log.actionType)}
-                  </td>
-                  <td>
-                    <div style={{ fontWeight: 600, fontSize: '0.78rem', color: '#334155' }}>
-                      {log.entityType}
-                    </div>
-                    <div style={{ fontSize: '0.72rem', color: '#64748b' }}>
-                      ID: <code style={{ backgroundColor: '#f1f5f9', padding: '0.1rem 0.3rem', borderRadius: '3px' }}>{log.entityId}</code>
-                    </div>
-                  </td>
-                  <td style={{ fontSize: '0.78rem' }}>
-                    <div style={{ color: '#1e293b', fontWeight: 500 }}>
-                      {log.description}
-                    </div>
-                    {log.reason && (
-                      <div style={{ color: '#64748b', fontSize: '0.72rem', marginTop: '0.2rem' }}>
-                        <strong>Reason:</strong> {log.reason}
-                      </div>
-                    )}
-                  </td>
-                  <td style={{ fontSize: '0.75rem', color: '#64748b', whiteSpace: 'nowrap' }}>
-                    {log.ipAddress ? (
-                      <code style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', padding: '0.1rem 0.35rem', borderRadius: '3px' }}>
-                        {log.ipAddress}
-                      </code>
-                    ) : (
-                      <span style={{ color: '#cbd5e1' }}>—</span>
-                    )}
-                  </td>
-                  <td style={{ textAlign: 'center' }}>
-                    <button
-                      type="button"
-                      className="admin-btn admin-btn-secondary admin-btn-sm"
-                      onClick={() => handleOpenDetailModal(log)}
-                      title="Inspect full audit record"
-                    >
-                      <EyeIcon size={14} />
-                    </button>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan="7" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                    Loading audit logs...
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : logs.length === 0 ? (
+                <tr>
+                  <td colSpan="7" style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
+                    No audit records found matching your filters.
+                  </td>
+                </tr>
+              ) : (
+                logs.map((log) => (
+                  <tr key={log.auditLogId}>
+                    <td style={{ fontWeight: 600, color: '#0f172a' }}>
+                      #{log.auditLogId}
+                    </td>
+                    <td style={{ fontSize: '0.78rem', color: '#64748b', whiteSpace: 'nowrap' }}>
+                      {formatDateTime(log.createdAtUtc)}
+                    </td>
+                    <td>
+                      <div style={{ fontWeight: 600, color: '#0f172a' }}>
+                        {log.adminName || log.AdminName || `Admin #${log.adminUserId ?? log.AdminUserId}`}
+                      </div>
+                      <div style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                        {log.adminEmail || log.AdminEmail || `User #${log.adminUserId ?? log.AdminUserId}`}
+                      </div>
+                    </td>
+                    <td>{renderActionBadge(log.actionType)}</td>
+                    <td style={{ fontSize: '0.78rem' }}>
+                      <div style={{ fontWeight: 600, color: '#0f172a' }}>
+                        {ENTITY_LABELS[log.entityType] || log.entityType}
+                      </div>
+                      <div style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                        #{log.entityId}
+                      </div>
+                    </td>
+                    <td style={{ fontSize: '0.78rem' }}>
+                      <div style={{ color: '#0f172a', fontWeight: 500 }}>{log.description}</div>
+                      {log.reason && (
+                        <div style={{ color: '#64748b', fontSize: '0.72rem', marginTop: '0.2rem' }}>
+                          <strong>Reason:</strong> {log.reason}
+                        </div>
+                      )}
+                    </td>
+                    <td style={{ textAlign: 'center' }}>
+                      <button
+                        type="button"
+                        className="admin-btn admin-btn-secondary admin-btn-sm"
+                        onClick={() => {
+                          setSelectedLog(log);
+                          setModalOpen(true);
+                        }}
+                      >
+                        <EyeIcon size={13} />
+                        View
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
 
-        {/* Pagination Footer */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.75rem 1rem', borderTop: '1px solid #e2e8f0', backgroundColor: '#f8fafc' }}>
-          <span style={{ fontSize: '0.75rem', color: '#64748b' }}>
-            Showing page {pagination.page} of {Math.max(1, pagination.totalPages)} ({pagination.totalCount} total audit entries)
+        {/* Pagination */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.75rem 1rem', borderTop: '1px solid #e2e8f0', backgroundColor: '#f8fafc', flexWrap: 'wrap', gap: '0.5rem' }}>
+          <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
+            Page {pagination.page} of {Math.max(1, pagination.totalPages)} ({pagination.totalCount} records)
           </span>
           <div style={{ display: 'flex', gap: '0.5rem' }}>
             <button
@@ -485,42 +454,17 @@ const AdminAuditLogs = () => {
         </div>
       </div>
 
-      {/* Detail Inspection Modal */}
+      {/* Detail Modal */}
       {modalOpen && selectedLog && (
-        <div
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.65)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-            padding: '1rem'
-          }}
-        >
+        <div className="finance-modal-backdrop">
           <div
-            className="admin-card"
-            style={{
-              maxWidth: '680px',
-              width: '100%',
-              backgroundColor: '#ffffff',
-              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.25)',
-              maxHeight: '90vh',
-              display: 'flex',
-              flexDirection: 'column'
-            }}
+            className="finance-modal-card"
+            style={{ maxWidth: '640px', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}
           >
-            {/* Modal Header */}
-            <div className="admin-card-header" style={{ marginBottom: '1rem' }}>
+            <div className="admin-card-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <HistoryIcon size={18} color="#2563eb" />
-                <h3 className="admin-card-title">
-                  Audit Record #{selectedLog.auditLogId}
-                </h3>
+                <HistoryIcon size={17} color="#2563eb" />
+                <h3 className="admin-card-title">Audit Record #{selectedLog.auditLogId}</h3>
               </div>
               <button
                 type="button"
@@ -531,75 +475,60 @@ const AdminAuditLogs = () => {
               </button>
             </div>
 
-            {/* Modal Body */}
             <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1rem', fontSize: '0.8125rem' }}>
-              
-              {/* Meta Grid */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', padding: '0.75rem', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '4px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem', padding: '0.75rem', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '4px' }}>
                 <div>
-                  <span style={{ fontSize: '0.7rem', color: '#64748b', textTransform: 'uppercase', display: 'block' }}>Administrator</span>
+                  <span style={{ fontSize: '0.7rem', color: '#64748b', textTransform: 'uppercase', display: 'block' }}>Admin</span>
                   <strong>{selectedLog.adminName || `Admin #${selectedLog.adminUserId}`}</strong>
                   <div style={{ fontSize: '0.72rem', color: '#64748b' }}>{selectedLog.adminEmail}</div>
                 </div>
                 <div>
-                  <span style={{ fontSize: '0.7rem', color: '#64748b', textTransform: 'uppercase', display: 'block' }}>Action Type</span>
-                  <div>{renderActionBadge(selectedLog.actionType)}</div>
+                  <span style={{ fontSize: '0.7rem', color: '#64748b', textTransform: 'uppercase', display: 'block' }}>Action</span>
+                  <div style={{ marginTop: '0.15rem' }}>{renderActionBadge(selectedLog.actionType)}</div>
                 </div>
                 <div>
-                  <span style={{ fontSize: '0.7rem', color: '#64748b', textTransform: 'uppercase', display: 'block' }}>Affected Entity</span>
-                  <strong>{selectedLog.entityType}</strong> (ID: {selectedLog.entityId})
+                  <span style={{ fontSize: '0.7rem', color: '#64748b', textTransform: 'uppercase', display: 'block' }}>Target</span>
+                  <strong>{ENTITY_LABELS[selectedLog.entityType] || selectedLog.entityType}</strong> #{selectedLog.entityId}
                 </div>
                 <div>
-                  <span style={{ fontSize: '0.7rem', color: '#64748b', textTransform: 'uppercase', display: 'block' }}>Originating Client IP</span>
-                  <code>{selectedLog.ipAddress || 'Unavailable / Internal'}</code>
-                </div>
-                <div>
-                  <span style={{ fontSize: '0.7rem', color: '#64748b', textTransform: 'uppercase', display: 'block' }}>Local Timestamp</span>
+                  <span style={{ fontSize: '0.7rem', color: '#64748b', textTransform: 'uppercase', display: 'block' }}>Date</span>
                   <span>{formatDateTime(selectedLog.createdAtUtc)}</span>
                 </div>
-                <div>
-                  <span style={{ fontSize: '0.7rem', color: '#64748b', textTransform: 'uppercase', display: 'block' }}>Exact UTC Timestamp</span>
-                  <code style={{ fontSize: '0.72rem' }}>{selectedLog.createdAtUtc}</code>
-                </div>
+                {selectedLog.ipAddress && (
+                  <div>
+                    <span style={{ fontSize: '0.7rem', color: '#64748b', textTransform: 'uppercase', display: 'block' }}>IP Address</span>
+                    <code>{selectedLog.ipAddress}</code>
+                  </div>
+                )}
               </div>
 
-              {/* Description */}
               <div>
-                <span style={{ fontSize: '0.72rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 600 }}>Description</span>
-                <div style={{ padding: '0.5rem 0.75rem', backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '4px', marginTop: '0.25rem' }}>
+                <span className="admin-label" style={{ display: 'block', marginBottom: '0.25rem' }}>Description</span>
+                <div style={{ padding: '0.55rem 0.75rem', backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '4px' }}>
                   {selectedLog.description}
                 </div>
               </div>
 
-              {/* Administrative Reason */}
               {selectedLog.reason && (
                 <div>
-                  <span style={{ fontSize: '0.72rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 600 }}>Administrative Reason / Audit Justification</span>
-                  <div style={{ padding: '0.5rem 0.75rem', backgroundColor: '#fefce8', border: '1px solid #fde047', borderRadius: '4px', marginTop: '0.25rem', color: '#713f12' }}>
+                  <span className="admin-label" style={{ display: 'block', marginBottom: '0.25rem' }}>Reason</span>
+                  <div className="finance-alert finance-alert-warning" style={{ padding: '0.55rem 0.75rem' }}>
                     {selectedLog.reason}
                   </div>
                 </div>
               )}
 
-              {/* Old Values Diff */}
               <div>
-                <span style={{ fontSize: '0.72rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 600 }}>Previous State (Old Values)</span>
-                <div style={{ marginTop: '0.25rem' }}>
-                  {renderFormattedJson(selectedLog.oldValues)}
-                </div>
+                <span className="admin-label" style={{ display: 'block', marginBottom: '0.25rem' }}>Previous Values</span>
+                {renderStateSnapshot(selectedLog.oldValues)}
               </div>
 
-              {/* New Values Diff */}
               <div>
-                <span style={{ fontSize: '0.72rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 600 }}>Committed State (New Values)</span>
-                <div style={{ marginTop: '0.25rem' }}>
-                  {renderFormattedJson(selectedLog.newValues)}
-                </div>
+                <span className="admin-label" style={{ display: 'block', marginBottom: '0.25rem' }}>New Values</span>
+                {renderStateSnapshot(selectedLog.newValues)}
               </div>
-
             </div>
 
-            {/* Modal Footer */}
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1rem', paddingTop: '0.75rem', borderTop: '1px solid #e2e8f0' }}>
               <button
                 type="button"
@@ -612,10 +541,8 @@ const AdminAuditLogs = () => {
           </div>
         </div>
       )}
-
     </div>
   );
 };
 
 export default AdminAuditLogs;
-
