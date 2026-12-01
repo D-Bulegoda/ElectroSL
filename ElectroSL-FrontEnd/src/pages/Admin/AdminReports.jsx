@@ -142,7 +142,14 @@ export default function AdminReports() {
         return;
       }
 
-      const resBlob = await adminService.exportReportBlob(reportType, range, format, customFrom, customTo);
+      const exportResponse = await adminService.exportReportBlob(
+        reportType,
+        range,
+        format,
+        customFrom,
+        customTo
+      );
+      const actualBlob = exportResponse?.blob ?? exportResponse;
 
       const ext = format === 'xlsx' ? 'xlsx' : format === 'pdf' ? 'pdf' : 'csv';
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -154,7 +161,7 @@ export default function AdminReports() {
           ? 'application/pdf'
           : 'text/csv;charset=utf-8;';
 
-      const blob = new Blob([resBlob], { type: mimeType });
+      const blob = new Blob([actualBlob], { type: mimeType });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -859,4 +866,3 @@ export default function AdminReports() {
     </div>
   );
 }
-
