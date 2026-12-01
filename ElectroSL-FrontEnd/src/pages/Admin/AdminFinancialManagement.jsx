@@ -12,28 +12,35 @@ import {
   CheckIcon,
   XIcon,
   AlertTriangleIcon,
-  FilterIcon,
-  BriefcaseIcon
+  FilterIcon
 } from '../../components/admin/AdminIcons';
-import StatsCard from '../../components/admin/StatsCard';
 import './admin.css';
 
 const MASKED_ACCOUNT_REGEX = /^[*X]{3,}[0-9]{3,}$|^[0-9]{3,4}$|^[*]{2,}[0-9]{3,4}$/;
+const MIN_PAYOUT_AMOUNT = 1000;
+
+const EMPTY_LEDGER_FILTERS = {
+  searchQuery: '',
+  transactionType: '',
+  electricianProfileId: '',
+  startDateUtc: '',
+  endDateUtc: ''
+};
 
 const AdminFinancialManagement = () => {
-  // Navigation tabs
-  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'ledger' | 'technicians' | 'payouts' | 'adjustments'
+  // Navigation tabs: 'overview' | 'ledger' | 'technicians' | 'payouts' | 'adjustments'
+  const [activeTab, setActiveTab] = useState('overview');
 
   // Global Financial Summary
   const [summary, setSummary] = useState(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState(null);
 
-  // Global Approved Technicians Directory (for dropdowns)
+  // Approved Technicians Directory (for dropdowns)
   const [technicians, setTechnicians] = useState([]);
   const [, setTechLoading] = useState(false);
 
-  // Transaction Ledger State
+  // Transactions State
   const [ledgerItems, setLedgerItems] = useState([]);
   const [ledgerPagination, setLedgerPagination] = useState({
     page: 1,
@@ -44,21 +51,15 @@ const AdminFinancialManagement = () => {
     hasNextPage: false
   });
   const [ledgerLoading, setLedgerLoading] = useState(false);
-  const [ledgerFilters, setLedgerFilters] = useState({
-    searchQuery: '',
-    transactionType: '',
-    electricianProfileId: '',
-    startDateUtc: '',
-    endDateUtc: ''
-  });
+  const [ledgerFilters, setLedgerFilters] = useState(EMPTY_LEDGER_FILTERS);
 
-  // Technician Wallet State
+  // Technician Balances State
   const [selectedTechId, setSelectedTechId] = useState('');
   const [techWallet, setTechWallet] = useState(null);
   const [techWalletLoading, setTechWalletLoading] = useState(false);
   const [techWalletError, setTechWalletError] = useState(null);
 
-  // Record Payout Form State
+  // Record a Technician Payment Form State
   const [payoutForm, setPayoutForm] = useState({
     electricianProfileId: '',
     amount: '',
@@ -72,7 +73,7 @@ const AdminFinancialManagement = () => {
   const [payoutSuccess, setPayoutSuccess] = useState(null);
   const [payoutError, setPayoutError] = useState(null);
 
-  // Reversal Modal State
+  // Cancel a Payout Modal State
   const [reversalModalOpen, setReversalModalOpen] = useState(false);
   const [payoutToReverse, setPayoutToReverse] = useState(null);
   const [reversalForm, setReversalForm] = useState({
@@ -81,8 +82,9 @@ const AdminFinancialManagement = () => {
   });
   const [reversalSubmitting, setReversalSubmitting] = useState(false);
   const [reversalError, setReversalError] = useState(null);
+  const [reversalSuccess, setReversalSuccess] = useState(null);
 
-  // Adjustment Form State
+  // Correct Technician Balance Form State
   const [adjustmentForm, setAdjustmentForm] = useState({
     electricianProfileId: '',
     type: 'Credit',
@@ -125,17 +127,18 @@ const AdminFinancialManagement = () => {
     }
   }, []);
 
-  const fetchLedger = useCallback(async (page = 1) => {
+  const fetchLedger = useCallback(async (page = 1, overrideFilters = null) => {
+    const activeFilters = overrideFilters || ledgerFilters;
     try {
       setLedgerLoading(true);
       const res = await adminService.getFinancialTransactions({
         page,
         pageSize: ledgerPagination.pageSize,
-        electricianProfileId: ledgerFilters.electricianProfileId || null,
-        transactionType: ledgerFilters.transactionType || '',
-        startDateUtc: ledgerFilters.startDateUtc || '',
-        endDateUtc: ledgerFilters.endDateUtc || '',
-        searchQuery: ledgerFilters.searchQuery || ''
+        electricianProfileId: activeFilters.electricianProfileId || null,
+        transactionType: activeFilters.transactionType || '',
+        startDateUtc: activeFilters.startDateUtc || '',
+        endDateUtc: activeFilters.endDateUtc || '',
+        searchQuery: activeFilters.searchQuery || ''
       });
 
       if (res) {
@@ -150,7 +153,7 @@ const AdminFinancialManagement = () => {
         });
       }
     } catch (err) {
-      console.error('Failed to load ledger transactions:', err);
+      console.error('Failed to load transactions:', err);
     } finally {
       setLedgerLoading(false);
     }
@@ -167,15 +170,14 @@ const AdminFinancialManagement = () => {
       const data = await adminService.getTechnicianWallet(profileId);
       setTechWallet(data);
     } catch (err) {
-      console.error('Failed to load technician wallet:', err);
-      setTechWalletError(err.message || 'Unable to retrieve technician wallet details.');
+      console.error('Failed to load technician balance:', err);
+      setTechWalletError(err.message || 'Unable to load technician balance details.');
       setTechWallet(null);
     } finally {
       setTechWalletLoading(false);
     }
   }, []);
 
-  // Initial Load
   useEffect(() => {
     let active = true;
     Promise.resolve().then(() => {
@@ -186,7 +188,6 @@ const AdminFinancialManagement = () => {
     return () => { active = false; };
   }, [fetchSummary, fetchTechnicians]);
 
-  // Tab change triggers
   useEffect(() => {
     let active = true;
     Promise.resolve().then(() => {
@@ -200,7 +201,6 @@ const AdminFinancialManagement = () => {
     return () => { active = false; };
   }, [activeTab, fetchLedger, fetchSummary]);
 
-  // When selected technician changes in wallet tab
   useEffect(() => {
     let active = true;
     Promise.resolve().then(() => {
@@ -228,15 +228,19 @@ const AdminFinancialManagement = () => {
       return;
     }
     if (isNaN(amount) || amount <= 0) {
-      setPayoutError('Payout amount must be greater than zero.');
+      setPayoutError('Payment amount must be greater than zero.');
       return;
     }
-    if (!MASKED_ACCOUNT_REGEX.test(payoutForm.accountNumberMasked.trim())) {
-      setPayoutError('Account number must be masked (e.g. ****1234 or XXXX5678). Raw account numbers are prohibited.');
+    if (amount < MIN_PAYOUT_AMOUNT) {
+      setPayoutError(`Minimum payout amount is ${formatCurrency(MIN_PAYOUT_AMOUNT)}.`);
       return;
     }
     if (!payoutForm.bankName.trim()) {
       setPayoutError('Bank name is required.');
+      return;
+    }
+    if (!MASKED_ACCOUNT_REGEX.test(payoutForm.accountNumberMasked.trim())) {
+      setPayoutError('Please enter a masked account number (e.g. ****1234 or XXXX5678). Never enter a full account number.');
       return;
     }
     if (payoutForm.bankTransferReference.trim().length < 3) {
@@ -244,21 +248,21 @@ const AdminFinancialManagement = () => {
       return;
     }
     if (payoutForm.adminNotes.trim().length < 5) {
-      setPayoutError('Administrative notes must be at least 5 characters.');
+      setPayoutError('Please enter a short note (at least 5 characters).');
       return;
     }
     if (!payoutForm.confirmBankTransferCompleted) {
-      setPayoutError('You must explicitly confirm that the external bank transfer has already been completed.');
+      setPayoutError('Please confirm that the bank transfer has already been sent.');
       return;
     }
 
     if (techWallet && techWallet.profileId === profileId) {
       if (techWallet.outstandingCommissionDebt > 0) {
-        setPayoutError(`Cannot record payout: Technician has ${formatCurrency(techWallet.outstandingCommissionDebt)} in outstanding commission debt. Commission debt must be fully recovered before payouts can be made.`);
+        setPayoutError(`Cannot record payment: Technician owes ${formatCurrency(techWallet.outstandingCommissionDebt)} in commission. Commission must be cleared before payouts.`);
         return;
       }
       if (amount > techWallet.availablePayoutBalance) {
-        setPayoutError(`Requested payout amount (${formatCurrency(amount)}) exceeds available withdrawable balance (${formatCurrency(techWallet.availablePayoutBalance)}).`);
+        setPayoutError(`Payment amount (${formatCurrency(amount)}) exceeds available balance (${formatCurrency(techWallet.availablePayoutBalance)}).`);
         return;
       }
     }
@@ -267,7 +271,7 @@ const AdminFinancialManagement = () => {
       setPayoutSubmitting(true);
       const res = await adminService.recordPayout({
         electricianProfileId: profileId,
-        amount: amount,
+        amount,
         bankName: payoutForm.bankName.trim(),
         accountNumberMasked: payoutForm.accountNumberMasked.trim(),
         bankTransferReference: payoutForm.bankTransferReference.trim(),
@@ -275,7 +279,7 @@ const AdminFinancialManagement = () => {
         confirmBankTransferCompleted: true
       });
 
-      setPayoutSuccess(`Payout #${res.payoutId} recorded successfully. Debited ${formatCurrency(amount)}. New Balance: ${formatCurrency(res.newWalletBalance)}.`);
+      setPayoutSuccess(`Payment #${res.payoutId} recorded for ${formatCurrency(amount)}. Updated balance: ${formatCurrency(res.newWalletBalance)}.`);
       setPayoutForm({
         electricianProfileId: '',
         amount: '',
@@ -286,14 +290,13 @@ const AdminFinancialManagement = () => {
         confirmBankTransferCompleted: false
       });
 
-      // Refresh summary & technician wallet if active
       fetchSummary();
       if (selectedTechId && parseInt(selectedTechId, 10) === profileId) {
         fetchTechnicianWallet(profileId);
       }
     } catch (err) {
       console.error('Failed to record payout:', err);
-      setPayoutError(err.message || 'Failed to record payout.');
+      setPayoutError(err.message || 'Failed to record payment.');
     } finally {
       setPayoutSubmitting(false);
     }
@@ -303,6 +306,7 @@ const AdminFinancialManagement = () => {
     setPayoutToReverse(payout);
     setReversalForm({ reversalReason: '', bankNoticeReference: '' });
     setReversalError(null);
+    setReversalSuccess(null);
     setReversalModalOpen(true);
   };
 
@@ -311,7 +315,7 @@ const AdminFinancialManagement = () => {
     if (!payoutToReverse) return;
 
     if (reversalForm.reversalReason.trim().length < 10) {
-      setReversalError('A meaningful administrative reversal reason of at least 10 characters is required.');
+      setReversalError('Please enter a reason of at least 10 characters.');
       return;
     }
 
@@ -323,10 +327,11 @@ const AdminFinancialManagement = () => {
         bankNoticeReference: reversalForm.bankNoticeReference.trim() || null
       });
 
+      const reversedId = payoutToReverse.payoutId;
+      const reversedAmt = payoutToReverse.amount;
       setReversalModalOpen(false);
       setPayoutToReverse(null);
 
-      // Refresh relevant views
       fetchSummary();
       if (selectedTechId) {
         fetchTechnicianWallet(selectedTechId);
@@ -334,10 +339,14 @@ const AdminFinancialManagement = () => {
       if (activeTab === 'ledger') {
         fetchLedger(ledgerPagination.page);
       }
-      alert(`Payout reversal successful. Credited ${formatCurrency(res.newWalletBalance ? res.newWalletBalance : payoutToReverse.amount)} back to technician wallet.`);
+
+      setReversalSuccess(
+        `Payout #${reversedId} cancelled. ${formatCurrency(reversedAmt)} has been returned to the technician's balance` +
+        (res?.newWalletBalance !== undefined ? ` (New balance: ${formatCurrency(res.newWalletBalance)}).` : '.')
+      );
     } catch (err) {
-      console.error('Failed to reverse payout:', err);
-      setReversalError(err.message || 'Failed to reverse payout.');
+      console.error('Failed to cancel payout:', err);
+      setReversalError(err.message || 'Failed to cancel payout.');
     } finally {
       setReversalSubmitting(false);
     }
@@ -356,11 +365,11 @@ const AdminFinancialManagement = () => {
       return;
     }
     if (isNaN(amount) || amount <= 0) {
-      setAdjustmentError('Adjustment amount must be greater than zero.');
+      setAdjustmentError('Amount must be greater than zero.');
       return;
     }
     if (adjustmentForm.reason.trim().length < 10) {
-      setAdjustmentError('Administrative reason must be at least 10 characters.');
+      setAdjustmentError('Please provide a reason of at least 10 characters.');
       return;
     }
 
@@ -376,12 +385,15 @@ const AdminFinancialManagement = () => {
       setAdjustmentError(null);
       const res = await adminService.adjustWallet(profileId, {
         type: adjustmentForm.type,
-        amount: amount,
+        amount,
         reason: adjustmentForm.reason.trim(),
         externalReferenceNumber: adjustmentForm.externalReferenceNumber.trim() || null
       });
 
-      setAdjustmentSuccess(`Adjustment successful (${adjustmentForm.type} of ${formatCurrency(amount)}). Previous: ${formatCurrency(res.previousBalance)}, New Balance: ${formatCurrency(res.newWalletBalance)}.`);
+      const actionWord = adjustmentForm.type === 'Credit' ? 'Added' : 'Deducted';
+      setAdjustmentSuccess(
+        `Balance updated (${actionWord} ${formatCurrency(amount)}). Previous balance: ${formatCurrency(res.previousBalance)}, New balance: ${formatCurrency(res.newWalletBalance)}.`
+      );
       setAdjustmentConfirmOpen(false);
       setAdjustmentForm({
         electricianProfileId: '',
@@ -396,149 +408,178 @@ const AdminFinancialManagement = () => {
         fetchTechnicianWallet(profileId);
       }
     } catch (err) {
-      console.error('Failed to adjust wallet:', err);
-      setAdjustmentError(err.message || 'Failed to adjust wallet balance.');
+      console.error('Failed to update balance:', err);
+      setAdjustmentError(err.message || 'Failed to update technician balance.');
       setAdjustmentConfirmOpen(false);
     } finally {
       setAdjustmentSubmitting(false);
     }
   };
 
-  // Helper for Transaction Badges
-  const renderTransactionTypeBadge = (typeName) => {
+  // ---------------------------------------------------------------------------
+  // Display Helpers
+  // ---------------------------------------------------------------------------
+
+  const renderTransactionBadge = (typeName) => {
     switch (typeName) {
       case 'DigitalJobEarning':
         return (
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.72rem', fontWeight: 600, backgroundColor: '#ecfdf5', color: '#065f46', border: '1px solid #a7f3d0' }}>
-            <ArrowDownLeftIcon size={12} color="#059669" /> Digital Job Earning
+          <span className="finance-badge finance-badge-green">
+            <ArrowDownLeftIcon size={12} color="#166534" />
+            Online Payment
           </span>
         );
       case 'CashJobCommissionDebit':
         return (
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.72rem', fontWeight: 600, backgroundColor: '#fef2f2', color: '#991b1b', border: '1px solid #fecaca' }}>
-            <ArrowUpRightIcon size={12} color="#dc2626" /> Cash Commission Debit (15%)
+          <span className="finance-badge finance-badge-red">
+            <ArrowUpRightIcon size={12} color="#991b1b" />
+            Cash Job Commission
           </span>
         );
       case 'PayoutDisbursed':
         return (
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.72rem', fontWeight: 600, backgroundColor: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' }}>
-            <ArrowUpRightIcon size={12} color="#2563eb" /> Payout Disbursed
+          <span className="finance-badge finance-badge-blue">
+            <ArrowUpRightIcon size={12} color="#1d4ed8" />
+            Technician Payout
           </span>
         );
       case 'PayoutReversal':
         return (
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.72rem', fontWeight: 600, backgroundColor: '#faf5ff', color: '#6b21a8', border: '1px solid #e9d5ff' }}>
-            <RefreshCwIcon size={12} color="#7e22ce" /> Payout Reversal
+          <span className="finance-badge finance-badge-orange">
+            <RefreshCwIcon size={12} color="#9a3412" />
+            Payout Reversal
           </span>
         );
       case 'AdminAdjustmentCredit':
         return (
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.72rem', fontWeight: 600, backgroundColor: '#f0fdf4', color: '#166534', border: '1px solid #bbf7d0' }}>
-            + Admin Credit
+          <span className="finance-badge finance-badge-green">
+            Balance Correction (+)
           </span>
         );
       case 'AdminAdjustmentDebit':
         return (
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.72rem', fontWeight: 600, backgroundColor: '#fff1f2', color: '#9f1239', border: '1px solid #fecdd3' }}>
-            - Admin Debit
+          <span className="finance-badge finance-badge-red">
+            Balance Correction (-)
           </span>
         );
       default:
         return (
-          <span style={{ padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.72rem', fontWeight: 600, backgroundColor: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1' }}>
+          <span className="finance-badge finance-badge-neutral">
             {typeName}
           </span>
         );
     }
   };
 
-  // Helper for signed amount format
   const renderSignedAmount = (item) => {
-    const isCredit = item.transactionTypeName === 'DigitalJobEarning' ||
-                     item.transactionTypeName === 'PayoutReversal' ||
-                     item.transactionTypeName === 'AdminAdjustmentCredit' ||
-                     (item.amount > 0 && item.transactionTypeName !== 'PayoutDisbursed' && item.transactionTypeName !== 'AdminAdjustmentDebit' && item.transactionTypeName !== 'CashJobCommissionDebit');
+    const isCredit =
+      item.transactionTypeName === 'DigitalJobEarning' ||
+      item.transactionTypeName === 'PayoutReversal' ||
+      item.transactionTypeName === 'AdminAdjustmentCredit' ||
+      (item.amount > 0 &&
+        item.transactionTypeName !== 'PayoutDisbursed' &&
+        item.transactionTypeName !== 'AdminAdjustmentDebit' &&
+        item.transactionTypeName !== 'CashJobCommissionDebit');
 
     const color = isCredit ? '#16a34a' : '#dc2626';
     const sign = isCredit ? '+' : '-';
 
     return (
-      <span style={{ fontWeight: 700, color: color }}>
+      <span style={{ fontWeight: 700, color }}>
         {sign} {formatCurrency(Math.abs(item.amount))}
       </span>
     );
   };
 
+  const renderTransactionDetails = (item) => {
+    let summaryText = item.description;
+
+    if (item.transactionTypeName === 'CashJobCommissionDebit' && item.jobId) {
+      summaryText = `15% commission recorded for Job #${item.jobId}.`;
+    } else if (item.transactionTypeName === 'DigitalJobEarning' && item.jobId) {
+      summaryText = `85% technician earnings credited for Job #${item.jobId}.`;
+    }
+
+    return (
+      <div style={{ fontSize: '0.78rem', display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+        <div style={{ color: '#0f172a', fontWeight: 500 }}>{summaryText}</div>
+        {item.commissionDebtRecovered > 0 && (
+          <div style={{ color: '#1d4ed8', fontSize: '0.72rem', fontWeight: 600 }}>
+            Commission Recovery: {formatCurrency(item.commissionDebtRecovered)}
+          </div>
+        )}
+        {item.externalReferenceNumber && (
+          <div style={{ color: '#64748b', fontSize: '0.72rem' }}>
+            Ref:{' '}
+            <code style={{ backgroundColor: '#f1f5f9', padding: '0.1rem 0.3rem', borderRadius: '3px' }}>
+              {item.externalReferenceNumber}
+            </code>
+          </div>
+        )}
+        {item.initiatedByAdminName && (
+          <div style={{ color: '#64748b', fontSize: '0.72rem' }}>
+            By: {item.initiatedByAdminName}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const getTechnicianName = (profileId) => {
+    const match = technicians.find((t) => String(t.profileId ?? t.id) === String(profileId));
+    return match?.name || `Technician #${profileId}`;
+  };
+
+  const isTechPayoutLocked =
+    techWallet &&
+    (techWallet.outstandingCommissionDebt > 0 || (techWallet.availablePayoutBalance || 0) < MIN_PAYOUT_AMOUNT);
+
+  const tabs = [
+    { id: 'overview', label: 'Overview', icon: <TrendingUpIcon size={15} /> },
+    { id: 'ledger', label: 'Transactions', icon: <DollarSignIcon size={15} /> },
+    { id: 'technicians', label: 'Technician Balances', icon: <WalletIcon size={15} /> },
+    { id: 'payouts', label: 'Payouts', icon: <ArrowUpRightIcon size={15} /> },
+    { id: 'adjustments', label: 'Adjustments', icon: <CreditCardIcon size={15} /> }
+  ];
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', maxWidth: '1400px', margin: '0 auto', paddingBottom: '3rem' }}>
-      
+    <div className="finance-page">
       {/* Page Header */}
-      <div className="admin-page-header">
+      <div className="admin-page-header" style={{ marginBottom: 0 }}>
         <div>
-          <h1 className="admin-page-title" style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-            <CreditCardIcon size={22} color="#2563eb" />
-            Financial Operations & Wallet Management
-          </h1>
+          <h1 className="admin-page-title">Finance Management</h1>
           <p className="admin-page-subtitle">
-            Enterprise financial ledger, authoritative GMV tracking, bank payout execution, and audited wallet controls.
+            Manage payments, technician balances, commissions and payouts.
           </p>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <button
-            type="button"
-            className="admin-btn admin-btn-secondary"
-            onClick={() => {
-              fetchSummary();
-              if (activeTab === 'ledger') fetchLedger(ledgerPagination.page);
-              if (selectedTechId) fetchTechnicianWallet(selectedTechId);
-            }}
-            disabled={summaryLoading || ledgerLoading}
-          >
-            <RefreshCwIcon size={14} />
-            Refresh Ledger Data
-          </button>
-        </div>
+        <button
+          type="button"
+          className="admin-btn admin-btn-secondary"
+          onClick={() => {
+            fetchSummary();
+            if (activeTab === 'ledger') fetchLedger(ledgerPagination.page);
+            if (selectedTechId) fetchTechnicianWallet(selectedTechId);
+          }}
+          disabled={summaryLoading || ledgerLoading || techWalletLoading}
+        >
+          <RefreshCwIcon size={14} />
+          Refresh
+        </button>
       </div>
 
-      {/* Primary Tab Navigation */}
-      <div
-        style={{
-          display: 'flex',
-          gap: '0.25rem',
-          borderBottom: '2px solid #e2e8f0',
-          paddingBottom: '0.25rem'
-        }}
-      >
-        {[
-          { id: 'overview', label: 'Financial Overview', icon: <TrendingUpIcon size={15} /> },
-          { id: 'ledger', label: 'Transaction Ledger', icon: <DollarSignIcon size={15} /> },
-          { id: 'technicians', label: 'Technician Wallets', icon: <WalletIcon size={15} /> },
-          { id: 'payouts', label: 'Payout Management', icon: <ArrowUpRightIcon size={15} /> },
-          { id: 'adjustments', label: 'Wallet Adjustments', icon: <CreditCardIcon size={15} /> }
-        ].map((tab) => {
+      {/* Navigation Tabs */}
+      <div className="finance-tabs" role="tablist" aria-label="Finance Management sections">
+        {tabs.map((tab) => {
           const isActive = activeTab === tab.id;
           return (
             <button
               key={tab.id}
               type="button"
+              role="tab"
+              aria-selected={isActive}
+              className={`finance-tab-btn${isActive ? ' active' : ''}`}
               onClick={() => setActiveTab(tab.id)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.45rem',
-                padding: '0.6rem 1.1rem',
-                fontSize: '0.8125rem',
-                fontWeight: isActive ? 700 : 500,
-                color: isActive ? '#2563eb' : '#64748b',
-                backgroundColor: isActive ? '#eff6ff' : 'transparent',
-                border: 'none',
-                borderBottom: isActive ? '2px solid #2563eb' : '2px solid transparent',
-                borderRadius: '4px 4px 0 0',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease',
-                marginBottom: '-0.25rem'
-              }}
             >
               {tab.icon}
               {tab.label}
@@ -547,206 +588,228 @@ const AdminFinancialManagement = () => {
         })}
       </div>
 
-      {/* ------------------------------------------------------------------------
-          TAB 1: FINANCIAL OVERVIEW
-          ------------------------------------------------------------------------ */}
+      {/* ========================================================================
+          TAB 1: OVERVIEW
+          ======================================================================== */}
       {activeTab === 'overview' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-          
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
           {summaryError && (
-            <div style={{ padding: '0.85rem 1rem', backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '6px', color: '#991b1b', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <div className="finance-alert finance-alert-error">
               <AlertTriangleIcon size={16} color="#dc2626" />
               <span>{summaryError}</span>
             </div>
           )}
 
-          {/* Primary Top Metric Cards */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '1rem' }}>
-            <StatsCard
-              title="Gross Merchandise Value (GMV)"
-              value={formatCurrency(summary?.totalGrossJobValue || 0)}
-              subtitle="Labour + Approved Equipment"
-              color="blue"
-              icon={<TrendingUpIcon size={18} color="#2563eb" />}
-            />
-            <StatsCard
-              title="Platform Commission (15%)"
-              value={formatCurrency(summary?.totalPlatformCommission || 0)}
-              subtitle="Authoritative ElectroSL Revenue"
-              color="green"
-              icon={<DollarSignIcon size={18} color="#10b981" />}
-            />
-            <StatsCard
-              title="Recorded Online Payments"
-              value={formatCurrency(summary?.totalCollectedOnline || 0)}
-              subtitle="100% Digital Jobs (Mock Gateway)"
-              color="purple"
-              icon={<CreditCardIcon size={18} color="#8b5cf6" />}
-            />
-            <StatsCard
-              title="Direct Cash to Technicians"
-              value={formatCurrency(summary?.totalDirectCashToElectricians || 0)}
-              subtitle="100% Paid On-Site by Customers"
-              color="yellow"
-              icon={<WalletIcon size={18} color="#f59e0b" />}
-            />
-          </div>
+          {/* 4 Main Summary Cards */}
+          <div className="finance-summary-grid">
+            <div className="finance-stat-card">
+              <div className="finance-stat-label">
+                <span>Total Job Value</span>
+                <TrendingUpIcon size={16} color="#2563eb" />
+              </div>
+              <div className="finance-stat-value primary">
+                {formatCurrency(summary?.totalGrossJobValue || 0)}
+              </div>
+              <div className="finance-stat-hint">All completed jobs</div>
+            </div>
 
-          {/* Secondary Metric Cards: Liabilities, Debt & Disbursed Payouts */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '1rem' }}>
-            <StatsCard
-              title="Total Technician Earnings"
-              value={formatCurrency(summary?.totalElectricianEarnings || 0)}
-              subtitle="85% Net Job Value Across All Jobs"
-              color="green"
-              icon={<ArrowDownLeftIcon size={18} color="#10b981" />}
-            />
-            <StatsCard
-              title="Outstanding Wallet Liability"
-              value={formatCurrency(summary?.outstandingWalletLiability || 0)}
-              subtitle="Gross Positive Wallet Claims"
-              color="blue"
-              icon={<WalletIcon size={18} color="#3b82f6" />}
-            />
-            <StatsCard
-              title="Outstanding Commission Debt"
-              value={formatCurrency(summary?.totalOutstandingCommissionDebt || 0)}
-              subtitle="Cash Job Commission Owed to Platform"
-              color="red"
-              icon={<AlertTriangleIcon size={18} color="#ef4444" />}
-            />
-            <StatsCard
-              title="Available Withdrawable Liability"
-              value={formatCurrency(summary?.totalWithdrawableLiability || 0)}
-              subtitle="Zero-Debt Gate Eligible Funds"
-              color="green"
-              icon={<CheckIcon size={18} color="#10b981" />}
-            />
-            <StatsCard
-              title="Net Disbursed Bank Payouts"
-              value={formatCurrency(summary?.netDisbursedPayouts || 0)}
-              subtitle={`Recorded: ${formatCurrency(summary?.totalRecordedPayouts || 0)} | Reversed: ${formatCurrency(summary?.totalReversedPayouts || 0)}`}
-              color="blue"
-              icon={<ArrowUpRightIcon size={18} color="#2563eb" />}
-            />
-            <StatsCard
-              title="Technicians with Wallet Balance"
-              value={`${summary?.techniciansWithPositiveBalanceCount || 0} / ${summary?.totalTechnicianCount || 0}`}
-              subtitle={`${summary?.totalWalletLedgerTransactionsCount || 0} ledger mutations recorded`}
-              color="purple"
-              icon={<BriefcaseIcon size={18} color="#8b5cf6" />}
-            />
-          </div>
+            <div className="finance-stat-card">
+              <div className="finance-stat-label">
+                <span>ElectroSL Earnings (15%)</span>
+                <DollarSignIcon size={16} color="#16a34a" />
+              </div>
+              <div className="finance-stat-value positive">
+                {formatCurrency(summary?.totalPlatformCommission || 0)}
+              </div>
+              <div className="finance-stat-hint">Platform commission earned</div>
+            </div>
 
-          {/* Architectural Financial Rules & Governance Explainer */}
-          <div className="admin-card" style={{ backgroundColor: '#ffffff', borderLeft: '4px solid #2563eb' }}>
-            <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: '#0f172a', margin: '0 0 0.5rem 0' }}>
-              Authoritative ElectroSL Financial Model Invariants
-            </h3>
-            <p style={{ fontSize: '0.8125rem', color: '#475569', lineHeight: 1.6, margin: '0 0 1rem 0' }}>
-              Every financial transaction on the ElectroSL platform adheres to strict mathematical determinism, ACID database row locking, and immutable ledger accounting:
-            </p>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1rem' }}>
-              <div style={{ padding: '0.85rem', backgroundColor: '#f8fafc', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
-                <span style={{ fontWeight: 700, color: '#1e293b', display: 'block', marginBottom: '0.3rem', fontSize: '0.8125rem' }}>
-                  FullDigital Payment Flow
-                </span>
-                <span style={{ fontSize: '0.75rem', color: '#64748b', lineHeight: 1.5 }}>
-                  Customer pays 100% online through ElectroSL payment gateway. ElectroSL retains 15% platform commission and immediately credits 85% directly to the technician's virtual wallet.
-                </span>
+            <div className="finance-stat-card">
+              <div className="finance-stat-label">
+                <span>Commission Owed</span>
+                <AlertTriangleIcon size={16} color={summary?.totalOutstandingCommissionDebt > 0 ? '#dc2626' : '#64748b'} />
               </div>
-              <div style={{ padding: '0.85rem', backgroundColor: '#f8fafc', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
-                <span style={{ fontWeight: 700, color: '#1e293b', display: 'block', marginBottom: '0.3rem', fontSize: '0.8125rem' }}>
-                  CashSplit Payment Flow
-                </span>
-                <span style={{ fontSize: '0.75rem', color: '#64748b', lineHeight: 1.5 }}>
-                  Customer pays 15% online as ElectroSL's platform commission. Customer pays remaining 85% directly to the technician in cash on-site. Zero wallet deduction, zero technician commission debt.
-                </span>
+              <div className={`finance-stat-value ${summary?.totalOutstandingCommissionDebt > 0 ? 'negative' : ''}`}>
+                {formatCurrency(summary?.totalOutstandingCommissionDebt || 0)}
               </div>
-              <div style={{ padding: '0.85rem', backgroundColor: '#f8fafc', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
-                <span style={{ fontWeight: 700, color: '#1e293b', display: 'block', marginBottom: '0.3rem', fontSize: '0.8125rem' }}>
-                  Bank Payout Governance
-                </span>
-                <span style={{ fontSize: '0.75rem', color: '#64748b', lineHeight: 1.5 }}>
-                  Admin verifies out-of-band bank transfer (SLIPS/CEFT) before recording. Requires explicit confirmation checkbox and masked account format. Debits virtual wallet balance with row-level lock.
-                </span>
+              <div className="finance-stat-hint">Unpaid cash job commission</div>
+            </div>
+
+            <div className="finance-stat-card">
+              <div className="finance-stat-label">
+                <span>Available for Payout</span>
+                <WalletIcon size={16} color="#2563eb" />
               </div>
+              <div className="finance-stat-value positive">
+                {formatCurrency(summary?.totalWithdrawableLiability || 0)}
+              </div>
+              <div className="finance-stat-hint">Ready to pay to technicians</div>
             </div>
           </div>
 
-          {/* Quick Action Buttons */}
-          <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className="admin-btn admin-btn-primary"
-              onClick={() => setActiveTab('payouts')}
-            >
-              <ArrowUpRightIcon size={14} color="#ffffff" />
-              Record Completed Bank Payout
-            </button>
-            <button
-              type="button"
-              className="admin-btn admin-btn-secondary"
-              onClick={() => setActiveTab('adjustments')}
-            >
-              <CreditCardIcon size={14} />
-              Perform Audited Wallet Adjustment
-            </button>
-            <button
-              type="button"
-              className="admin-btn admin-btn-secondary"
-              onClick={() => setActiveTab('ledger')}
-            >
-              <DollarSignIcon size={14} />
-              Inspect Full Ledger
-            </button>
+          {/* Payment Breakdown + Important Information */}
+          <div className="finance-two-col">
+            {/* Simple Payment Breakdown */}
+            <div className="admin-card">
+              <div className="admin-card-header">
+                <h2 className="admin-card-title">Payment Breakdown</h2>
+              </div>
+              <div className="finance-breakdown-list">
+                <div className="finance-breakdown-row">
+                  <span style={{ color: '#334155' }}>Online Payments</span>
+                  <strong style={{ color: '#0f172a' }}>
+                    {formatCurrency(summary?.totalCollectedOnline || 0)}
+                  </strong>
+                </div>
+                <div className="finance-breakdown-row">
+                  <span style={{ color: '#334155' }}>Cash Payments</span>
+                  <strong style={{ color: '#0f172a' }}>
+                    {formatCurrency(summary?.totalDirectCashToElectricians || 0)}
+                  </strong>
+                </div>
+                <div className="finance-breakdown-row">
+                  <span style={{ color: '#334155' }}>Technician Earnings</span>
+                  <strong style={{ color: '#16a34a' }}>
+                    {formatCurrency(summary?.totalElectricianEarnings || 0)}
+                  </strong>
+                </div>
+                <div className="finance-breakdown-row">
+                  <span style={{ color: '#334155' }}>Total Payouts Sent</span>
+                  <strong style={{ color: '#2563eb' }}>
+                    {formatCurrency(summary?.netDisbursedPayouts || 0)}
+                  </strong>
+                </div>
+              </div>
+            </div>
+
+            {/* Important Information & Quick Actions */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+              <div className="admin-card">
+                <div className="admin-card-header">
+                  <h2 className="admin-card-title">Important Information</h2>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                  {summary?.totalOutstandingCommissionDebt > 0 ? (
+                    <div className="finance-alert finance-alert-warning">
+                      <AlertTriangleIcon size={16} color="#d97706" style={{ flexShrink: 0, marginTop: '0.1rem' }} />
+                      <div>
+                        <strong>
+                          {formatCurrency(summary.totalOutstandingCommissionDebt)} in commission is currently owed by technicians.
+                        </strong>
+                        <div style={{ marginTop: '0.25rem' }}>
+                          Payouts are locked for technicians with unpaid commission until it is recovered from future online jobs.
+                        </div>
+                        <button
+                          type="button"
+                          className="admin-btn admin-btn-secondary admin-btn-sm"
+                          style={{ marginTop: '0.5rem' }}
+                          onClick={() => {
+                            const updated = { ...EMPTY_LEDGER_FILTERS, transactionType: 'CashJobCommissionDebit' };
+                            setLedgerFilters(updated);
+                            setActiveTab('ledger');
+                            fetchLedger(1, updated);
+                          }}
+                        >
+                          View Commission Charges
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="finance-alert finance-alert-success">
+                      <CheckIcon size={16} color="#16a34a" style={{ flexShrink: 0, marginTop: '0.1rem' }} />
+                      <span>All technician commissions are up to date. No commission is currently owed.</span>
+                    </div>
+                  )}
+
+                  {summary?.totalNegativeWalletBalances > 0 && (
+                    <div className="finance-alert finance-alert-error">
+                      <AlertTriangleIcon size={16} color="#dc2626" style={{ flexShrink: 0, marginTop: '0.1rem' }} />
+                      <span>
+                        Total negative technician balances: <strong>{formatCurrency(summary.totalNegativeWalletBalances)}</strong>.
+                      </span>
+                    </div>
+                  )}
+
+                  <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                    {summary?.techniciansWithPositiveBalanceCount || 0} of {summary?.totalTechnicianCount || 0} technicians currently have a positive balance.
+                  </div>
+                </div>
+              </div>
+
+              {/* Quick Actions */}
+              <div className="admin-card">
+                <div className="admin-card-header" style={{ marginBottom: '0.75rem', paddingBottom: '0.6rem' }}>
+                  <h2 className="admin-card-title">Quick Actions</h2>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem' }}>
+                  <button
+                    type="button"
+                    className="admin-btn admin-btn-primary"
+                    onClick={() => setActiveTab('technicians')}
+                  >
+                    <WalletIcon size={14} color="#ffffff" />
+                    View Technician Balances
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-btn admin-btn-secondary"
+                    onClick={() => setActiveTab('payouts')}
+                  >
+                    <ArrowUpRightIcon size={14} />
+                    Manage Payouts
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-btn admin-btn-secondary"
+                    onClick={() => setActiveTab('ledger')}
+                  >
+                    <DollarSignIcon size={14} />
+                    View Transactions
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}
 
-      {/* ------------------------------------------------------------------------
-          TAB 2: TRANSACTION LEDGER
-          ------------------------------------------------------------------------ */}
+      {/* ========================================================================
+          TAB 2: TRANSACTIONS
+          ======================================================================== */}
       {activeTab === 'ledger' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          
           {/* Filters Toolbar */}
           <div className="admin-card" style={{ padding: '1rem' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem', alignItems: 'end' }}>
-              
-              {/* Search text */}
               <div className="admin-form-group">
                 <label className="admin-label">Search</label>
-                <div style={{ position: 'relative' }}>
-                  <input
-                    type="text"
-                    className="admin-input"
-                    placeholder="Search technician, description..."
-                    value={ledgerFilters.searchQuery}
-                    onChange={(e) => setLedgerFilters({ ...ledgerFilters, searchQuery: e.target.value })}
-                  />
-                </div>
+                <input
+                  type="text"
+                  className="admin-input"
+                  placeholder="Search technician, details, ref..."
+                  value={ledgerFilters.searchQuery}
+                  onChange={(e) => setLedgerFilters({ ...ledgerFilters, searchQuery: e.target.value })}
+                />
               </div>
 
-              {/* Transaction Type Filter */}
               <div className="admin-form-group">
-                <label className="admin-label">Transaction Type</label>
+                <label className="admin-label">Transaction</label>
                 <select
                   className="admin-select"
                   value={ledgerFilters.transactionType}
                   onChange={(e) => setLedgerFilters({ ...ledgerFilters, transactionType: e.target.value })}
                 >
-                  <option value="">All Transaction Types</option>
-                  <option value="DigitalJobEarning">Digital Job Earning (+)</option>
-                  <option value="CashJobCommissionDebit">Cash Commission Debit (15%)</option>
-                  <option value="PayoutDisbursed">Payout Disbursed (-)</option>
+                  <option value="">All Transactions</option>
+                  <option value="DigitalJobEarning">Online Payment (+)</option>
+                  <option value="CashJobCommissionDebit">Cash Job Commission (-)</option>
+                  <option value="PayoutDisbursed">Technician Payout (-)</option>
                   <option value="PayoutReversal">Payout Reversal (+)</option>
-                  <option value="AdminAdjustmentCredit">Admin Credit Adjustment (+)</option>
-                  <option value="AdminAdjustmentDebit">Admin Debit Adjustment (-)</option>
+                  <option value="AdminAdjustmentCredit">Balance Correction (+)</option>
+                  <option value="AdminAdjustmentDebit">Balance Correction (-)</option>
                 </select>
               </div>
 
-              {/* Technician Profile Filter */}
               <div className="admin-form-group">
                 <label className="admin-label">Technician</label>
                 <select
@@ -766,7 +829,6 @@ const AdminFinancialManagement = () => {
                 </select>
               </div>
 
-              {/* Action Buttons */}
               <div style={{ display: 'flex', gap: '0.5rem' }}>
                 <button
                   type="button"
@@ -776,118 +838,98 @@ const AdminFinancialManagement = () => {
                   disabled={ledgerLoading}
                 >
                   <FilterIcon size={14} color="#ffffff" />
-                  Apply Filters
+                  Apply
                 </button>
                 <button
                   type="button"
                   className="admin-btn admin-btn-secondary"
                   onClick={() => {
-                    setLedgerFilters({
-                      searchQuery: '',
-                      transactionType: '',
-                      electricianProfileId: '',
-                      startDateUtc: '',
-                      endDateUtc: ''
-                    });
+                    setLedgerFilters(EMPTY_LEDGER_FILTERS);
+                    fetchLedger(1, EMPTY_LEDGER_FILTERS);
                   }}
-                  title="Reset Filters"
                 >
                   Reset
                 </button>
               </div>
-
             </div>
           </div>
 
-          {/* Ledger Table */}
+          {/* Transactions Table */}
           <div className="admin-table-wrapper">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th style={{ width: '80px' }}>Txn ID</th>
-                  <th style={{ width: '150px' }}>Timestamp (UTC)</th>
-                  <th>Technician</th>
-                  <th style={{ width: '100px' }}>Job ID</th>
-                  <th style={{ width: '170px' }}>Type</th>
-                  <th style={{ textAlign: 'right', width: '130px' }}>Amount</th>
-                  <th style={{ textAlign: 'right', width: '200px' }}>Balance Progression</th>
-                  <th>Description & Audit Reference</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ledgerLoading ? (
+            <div className="finance-table-scroll">
+              <table className="admin-table">
+                <thead>
                   <tr>
-                    <td colSpan="8" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
-                      <RefreshCwIcon size={18} color="#2563eb" style={{ animation: 'spin 1s linear infinite', marginRight: '0.5rem' }} />
-                      Loading financial ledger entries...
-                    </td>
+                    <th style={{ width: '110px' }}>Transaction ID</th>
+                    <th style={{ width: '150px' }}>Date</th>
+                    <th>Technician</th>
+                    <th style={{ width: '95px' }}>Job</th>
+                    <th style={{ width: '175px' }}>Transaction</th>
+                    <th style={{ textAlign: 'right', width: '130px' }}>Amount</th>
+                    <th style={{ textAlign: 'right', width: '155px' }}>Balance After</th>
+                    <th>Details</th>
                   </tr>
-                ) : ledgerItems.length === 0 ? (
-                  <tr>
-                    <td colSpan="8" style={{ textAlign: 'center', padding: '2.5rem', color: '#94a3b8' }}>
-                      No wallet transactions recorded matching the selected filter criteria.
-                    </td>
-                  </tr>
-                ) : (
-                  ledgerItems.map((item) => (
-                    <tr key={item.transactionId}>
-                      <td style={{ fontWeight: 600, color: '#334155' }}>
-                        #{item.transactionId}
-                      </td>
-                      <td style={{ fontSize: '0.75rem', color: '#64748b', whiteSpace: 'nowrap' }}>
-                        {formatDateTime(item.createdAtUtc)}
-                      </td>
-                      <td>
-                        <div style={{ fontWeight: 600, color: '#0f172a' }}>
-                          {item.electricianName || `Profile #${item.electricianProfileId}`}
-                        </div>
-                        <div style={{ fontSize: '0.7rem', color: '#64748b' }}>
-                          Profile #{item.electricianProfileId}
-                        </div>
-                      </td>
-                      <td>
-                        {item.jobId ? (
-                          <span style={{ padding: '0.15rem 0.4rem', backgroundColor: '#f1f5f9', borderRadius: '4px', fontSize: '0.72rem', fontWeight: 600, color: '#334155' }}>
-                            Job #{item.jobId}
-                          </span>
-                        ) : (
-                          <span style={{ color: '#cbd5e1' }}>—</span>
-                        )}
-                      </td>
-                      <td>
-                        {renderTransactionTypeBadge(item.transactionTypeName)}
-                      </td>
-                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        {renderSignedAmount(item)}
-                      </td>
-                      <td style={{ textAlign: 'right', fontSize: '0.75rem', whiteSpace: 'nowrap' }}>
-                        <span style={{ color: '#64748b' }}>{formatCurrency(item.balanceBefore)}</span>
-                        <span style={{ color: '#94a3b8', margin: '0 0.35rem' }}>→</span>
-                        <span style={{ fontWeight: 700, color: '#0f172a' }}>{formatCurrency(item.balanceAfter)}</span>
-                      </td>
-                      <td style={{ fontSize: '0.75rem' }}>
-                        <div style={{ color: '#334155', fontWeight: 500 }}>{item.description}</div>
-                        {item.externalReferenceNumber && (
-                          <div style={{ color: '#64748b', fontSize: '0.7rem' }}>
-                            Ref: <code style={{ backgroundColor: '#f1f5f9', padding: '0.1rem 0.3rem', borderRadius: '3px' }}>{item.externalReferenceNumber}</code>
-                          </div>
-                        )}
-                        {item.initiatedByAdminName && (
-                          <div style={{ color: '#94a3b8', fontSize: '0.7rem' }}>
-                            Admin: {item.initiatedByAdminName}
-                          </div>
-                        )}
+                </thead>
+                <tbody>
+                  {ledgerLoading ? (
+                    <tr>
+                      <td colSpan="8" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                        Loading transactions...
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                  ) : ledgerItems.length === 0 ? (
+                    <tr>
+                      <td colSpan="8" style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
+                        No transactions found matching your filters.
+                      </td>
+                    </tr>
+                  ) : (
+                    ledgerItems.map((item) => (
+                      <tr key={item.transactionId}>
+                        <td style={{ fontWeight: 600, color: '#0f172a' }}>
+                          #{item.transactionId}
+                        </td>
+                        <td style={{ fontSize: '0.78rem', color: '#64748b', whiteSpace: 'nowrap' }}>
+                          {formatDateTime(item.createdAtUtc)}
+                        </td>
+                        <td>
+                          <div style={{ fontWeight: 600, color: '#0f172a' }}>
+                            {item.electricianName || `Technician #${item.electricianProfileId}`}
+                          </div>
+                        </td>
+                        <td>
+                          {item.jobId ? (
+                            <span className="finance-badge finance-badge-neutral">
+                              Job #{item.jobId}
+                            </span>
+                          ) : (
+                            <span style={{ color: '#cbd5e1' }}>—</span>
+                          )}
+                        </td>
+                        <td>{renderTransactionBadge(item.transactionTypeName)}</td>
+                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          {renderSignedAmount(item)}
+                        </td>
+                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          <div style={{ fontWeight: 700, color: item.balanceAfter < 0 ? '#dc2626' : '#0f172a' }}>
+                            {formatCurrency(item.balanceAfter)}
+                          </div>
+                          <div style={{ fontSize: '0.7rem', color: '#64748b' }}>
+                            Before: {formatCurrency(item.balanceBefore)}
+                          </div>
+                        </td>
+                        <td>{renderTransactionDetails(item)}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
 
-            {/* Pagination Controls */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.75rem 1rem', borderTop: '1px solid #e2e8f0', backgroundColor: '#f8fafc' }}>
-              <span style={{ fontSize: '0.75rem', color: '#64748b' }}>
-                Showing page {ledgerPagination.page} of {Math.max(1, ledgerPagination.totalPages)} ({ledgerPagination.totalCount} total entries)
+            {/* Pagination */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.75rem 1rem', borderTop: '1px solid #e2e8f0', backgroundColor: '#f8fafc', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                Page {ledgerPagination.page} of {Math.max(1, ledgerPagination.totalPages)} ({ledgerPagination.totalCount} transactions)
               </span>
               <div style={{ display: 'flex', gap: '0.5rem' }}>
                 <button
@@ -909,35 +951,33 @@ const AdminFinancialManagement = () => {
               </div>
             </div>
           </div>
-
         </div>
       )}
 
-      {/* ------------------------------------------------------------------------
-          TAB 3: TECHNICIAN WALLETS
-          ------------------------------------------------------------------------ */}
+      {/* ========================================================================
+          TAB 3: TECHNICIAN BALANCES
+          ======================================================================== */}
       {activeTab === 'technicians' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-          
-          {/* Technician Selector Card */}
+          {/* Technician Selector */}
           <div className="admin-card">
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ minWidth: '300px', flex: 1 }}>
-                <label className="admin-label" style={{ marginBottom: '0.35rem', display: 'block' }}>
-                  Select Technician to Inspect Wallet
-                </label>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', alignItems: 'flex-end', justifyContent: 'space-between' }}>
+              <div className="admin-form-group" style={{ minWidth: '280px', flex: 1 }}>
+                <label className="admin-label">Select Technician</label>
                 <select
                   className="admin-select"
                   value={selectedTechId}
-                  onChange={(e) => setSelectedTechId(e.target.value)}
-                  style={{ fontWeight: 600 }}
+                  onChange={(e) => {
+                    setSelectedTechId(e.target.value);
+                    setReversalSuccess(null);
+                  }}
                 >
-                  <option value="">-- Choose an Approved Technician --</option>
+                  <option value="">-- Choose a Technician --</option>
                   {technicians.map((t) => {
                     const pid = t.profileId ?? t.id;
                     return (
                       <option key={pid} value={pid}>
-                        {t.name} • Profile #{pid} ({t.specialization || 'General'})
+                        {t.name} ({t.specialization || 'General'})
                       </option>
                     );
                   })}
@@ -945,7 +985,7 @@ const AdminFinancialManagement = () => {
               </div>
 
               {selectedTechId && techWallet && (
-                <div style={{ display: 'flex', gap: '0.5rem', alignSelf: 'flex-end' }}>
+                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                   <button
                     type="button"
                     className="admin-btn admin-btn-primary"
@@ -955,7 +995,7 @@ const AdminFinancialManagement = () => {
                     }}
                   >
                     <ArrowUpRightIcon size={14} color="#ffffff" />
-                    Record Payout for {techWallet.name}
+                    Record Payment
                   </button>
                   <button
                     type="button"
@@ -966,348 +1006,335 @@ const AdminFinancialManagement = () => {
                     }}
                   >
                     <CreditCardIcon size={14} />
-                    Adjust Wallet
+                    Correct Balance
                   </button>
                 </div>
               )}
             </div>
           </div>
 
+          {reversalSuccess && (
+            <div className="finance-alert finance-alert-success">
+              <CheckIcon size={16} color="#16a34a" style={{ flexShrink: 0, marginTop: '0.1rem' }} />
+              <span>{reversalSuccess}</span>
+            </div>
+          )}
+
           {techWalletLoading && (
-            <div className="admin-card" style={{ textAlign: 'center', padding: '3rem', color: '#64748b' }}>
-              <RefreshCwIcon size={24} color="#2563eb" style={{ animation: 'spin 1s linear infinite', marginBottom: '0.5rem' }} />
-              <div>Retrieving authoritative wallet balance and ledger records...</div>
+            <div className="admin-card" style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
+              Loading technician balance details...
             </div>
           )}
 
           {techWalletError && (
-            <div style={{ padding: '1rem', backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '6px', color: '#991b1b' }}>
-              {techWalletError}
+            <div className="finance-alert finance-alert-error">
+              <AlertTriangleIcon size={16} color="#dc2626" />
+              <span>{techWalletError}</span>
             </div>
           )}
 
-          {/* Selected Technician Detail View */}
           {techWallet && !techWalletLoading && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-              
-              {/* Profile & Big Balance Banner */}
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-                  gap: '1rem'
-                }}
-              >
-                {/* Profile Card */}
-                <div className="admin-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+              {/* Technician Summary & Balance */}
+              <div className="finance-three-col">
+                {/* Technician Info */}
+                <div className="admin-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '0.75rem' }}>
                   <div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                      <span style={{ fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', color: '#64748b' }}>
-                        Technician Dossier
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                      <span style={{ fontSize: '0.72rem', fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>
+                        Technician
                       </span>
-                      <span style={{ padding: '0.15rem 0.5rem', borderRadius: '4px', fontSize: '0.72rem', fontWeight: 600, backgroundColor: techWallet.isOnline ? '#ecfdf5' : '#f1f5f9', color: techWallet.isOnline ? '#065f46' : '#64748b', border: `1px solid ${techWallet.isOnline ? '#a7f3d0' : '#cbd5e1'}` }}>
-                        {techWallet.isOnline ? 'Online' : 'Offline'}
-                      </span>
+                      {isTechPayoutLocked ? (
+                        <span className="finance-badge finance-badge-orange">Payout Locked</span>
+                      ) : (
+                        <span className="finance-badge finance-badge-green">Eligible for Payout</span>
+                      )}
                     </div>
-                    <h2 style={{ fontSize: '1.25rem', fontWeight: 700, color: '#0f172a', margin: '0 0 0.25rem 0' }}>
+                    <h2 style={{ fontSize: '1.15rem', fontWeight: 700, color: '#0f172a', margin: '0 0 0.25rem 0' }}>
                       {techWallet.name}
                     </h2>
-                    <div style={{ fontSize: '0.8125rem', color: '#64748b', marginBottom: '0.75rem' }}>
+                    <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
                       {techWallet.email} • {techWallet.phone}
                     </div>
-                    <div style={{ fontSize: '0.75rem', color: '#334155' }}>
-                      <strong>Specialization:</strong> {techWallet.specialization || 'General Electrician'}
+                    <div style={{ fontSize: '0.78rem', color: '#334155', marginTop: '0.5rem' }}>
+                      {techWallet.specialization || 'General Electrician'}
                     </div>
                   </div>
-                  <div style={{ marginTop: '1rem', paddingTop: '0.75rem', borderTop: '1px solid #f1f5f9', fontSize: '0.7rem', color: '#94a3b8' }}>
-                    Profile ID #{techWallet.profileId} • User ID #{techWallet.userId}
+                  <div style={{ fontSize: '0.75rem', color: '#64748b', borderTop: '1px solid #f1f5f9', paddingTop: '0.5rem' }}>
+                    {techWallet.outstandingCommissionDebt > 0
+                      ? 'Payouts locked until commission owed is cleared.'
+                      : (techWallet.availablePayoutBalance || 0) < MIN_PAYOUT_AMOUNT
+                        ? `Minimum payout is ${formatCurrency(MIN_PAYOUT_AMOUNT)}.`
+                        : 'Ready for bank payout.'}
                   </div>
                 </div>
 
-                {/* Big Wallet Balance Card */}
-                <div
-                  className="admin-card"
-                  style={{
-                    backgroundColor: '#0b1528',
-                    color: '#ffffff',
-                    border: '1px solid #1e293b',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between'
-                  }}
-                >
+                {/* Navy Balance Card */}
+                <div className="finance-balance-hero">
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span style={{ fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', color: '#94a3b8', letterSpacing: '0.05em' }}>
-                        Current Wallet Balance
+                      <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase' }}>
+                        Current Balance
                       </span>
-                      <WalletIcon size={20} color="#38bdf8" />
+                      <WalletIcon size={18} color="#38bdf8" />
                     </div>
-                    <div style={{ fontSize: '2.25rem', fontWeight: 800, color: '#38bdf8', margin: '0.5rem 0', letterSpacing: '-0.02em' }}>
+                    <div
+                      style={{
+                        fontSize: '2rem',
+                        fontWeight: 700,
+                        color: techWallet.currentWalletBalance < 0 ? '#f87171' : '#ffffff',
+                        margin: '0.4rem 0'
+                      }}
+                    >
                       {formatCurrency(techWallet.currentWalletBalance)}
                     </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', marginTop: '0.5rem', paddingTop: '0.5rem', borderTop: '1px solid rgba(255,255,255,0.15)', fontSize: '0.75rem' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span style={{ color: '#94a3b8' }}>Commission Debt:</span>
-                        <strong style={{ color: techWallet.outstandingCommissionDebt > 0 ? '#f87171' : '#94a3b8' }}>
-                          {formatCurrency(techWallet.outstandingCommissionDebt || 0)}
-                        </strong>
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span style={{ color: '#94a3b8' }}>Available for Payout:</span>
-                        <strong style={{ color: techWallet.outstandingCommissionDebt > 0 ? '#fbbf24' : '#4ade80' }}>
-                          {techWallet.outstandingCommissionDebt > 0 ? 'LKR 0.00 (Locked by Debt)' : formatCurrency(techWallet.availablePayoutBalance || 0)}
-                        </strong>
-                      </div>
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', borderTop: '1px solid rgba(255,255,255,0.14)', paddingTop: '0.65rem', fontSize: '0.8rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ color: '#cbd5e1' }}>Commission Owed</span>
+                      <strong style={{ color: techWallet.outstandingCommissionDebt > 0 ? '#f87171' : '#cbd5e1' }}>
+                        {formatCurrency(techWallet.outstandingCommissionDebt || 0)}
+                      </strong>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ color: '#cbd5e1' }}>Available to Withdraw</span>
+                      <strong style={{ color: techWallet.outstandingCommissionDebt > 0 ? '#fbbf24' : '#4ade80' }}>
+                        {techWallet.outstandingCommissionDebt > 0
+                          ? formatCurrency(0)
+                          : formatCurrency(techWallet.availablePayoutBalance || 0)}
+                      </strong>
                     </div>
                   </div>
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem' }}>
-                    <button
-                      type="button"
-                      className="admin-btn admin-btn-sm"
-                      style={{ backgroundColor: '#2563eb', color: '#ffffff', border: 'none', flex: 1 }}
-                      onClick={() => {
-                        setPayoutForm((prev) => ({ ...prev, electricianProfileId: techWallet.profileId }));
-                        setActiveTab('payouts');
-                      }}
-                    >
-                      Record Payout
-                    </button>
-                    <button
-                      type="button"
-                      className="admin-btn admin-btn-sm"
-                      style={{ backgroundColor: 'rgba(255,255,255,0.1)', color: '#ffffff', border: '1px solid rgba(255,255,255,0.2)', flex: 1 }}
-                      onClick={() => {
-                        setAdjustmentForm((prev) => ({ ...prev, electricianProfileId: techWallet.profileId }));
-                        setActiveTab('adjustments');
-                      }}
-                    >
-                      Adjust
-                    </button>
-                  </div>
                 </div>
 
-                {/* Lifetime Metrics Summary */}
-                <div className="admin-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', justifyContent: 'center' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', paddingBottom: '0.35rem', borderBottom: '1px solid #f1f5f9' }}>
-                    <span style={{ color: '#64748b' }}>Lifetime Job Earnings:</span>
-                    <span style={{ fontWeight: 700, color: '#16a34a' }}>+{formatCurrency(techWallet.lifetimeDigitalEarnings)}</span>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', paddingBottom: '0.35rem', borderBottom: '1px solid #f1f5f9' }}>
-                    <span style={{ color: '#64748b' }}>Gross Bank Payouts:</span>
-                    <span style={{ fontWeight: 700, color: '#dc2626' }}>-{formatCurrency(techWallet.lifetimeGrossPayouts)}</span>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', paddingBottom: '0.35rem', borderBottom: '1px solid #f1f5f9' }}>
-                    <span style={{ color: '#64748b' }}>Reversed Payouts:</span>
-                    <span style={{ fontWeight: 700, color: '#7e22ce' }}>+{formatCurrency(techWallet.lifetimeReversedPayouts)}</span>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', paddingBottom: '0.35rem', borderBottom: '1px solid #f1f5f9' }}>
-                    <span style={{ color: '#64748b' }}>Net Disbursed Payouts:</span>
-                    <span style={{ fontWeight: 700, color: '#0f172a' }}>{formatCurrency(techWallet.lifetimeNetPayouts)}</span>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem' }}>
-                    <span style={{ color: '#64748b' }}>Manual Adjustments (Net):</span>
-                    <span style={{ fontWeight: 600, color: techWallet.lifetimeAdjustmentsCredit >= techWallet.lifetimeAdjustmentsDebit ? '#16a34a' : '#dc2626' }}>
-                      {formatCurrency(techWallet.lifetimeAdjustmentsCredit - techWallet.lifetimeAdjustmentsDebit)}
-                    </span>
+                {/* Earnings & Payouts Breakdown */}
+                <div className="admin-card">
+                  <div className="finance-breakdown-list">
+                    <div className="finance-breakdown-row">
+                      <span style={{ color: '#64748b' }}>Total Job Earnings</span>
+                      <strong style={{ color: '#16a34a' }}>
+                        {formatCurrency(techWallet.lifetimeDigitalEarnings || 0)}
+                      </strong>
+                    </div>
+                    <div className="finance-breakdown-row">
+                      <span style={{ color: '#64748b' }}>Total Payouts</span>
+                      <strong style={{ color: '#0f172a' }}>
+                        {formatCurrency(techWallet.lifetimeGrossPayouts || 0)}
+                      </strong>
+                    </div>
+                    <div className="finance-breakdown-row">
+                      <span style={{ color: '#64748b' }}>Cancelled Payouts</span>
+                      <strong style={{ color: '#d97706' }}>
+                        {formatCurrency(techWallet.lifetimeReversedPayouts || 0)}
+                      </strong>
+                    </div>
+                    <div className="finance-breakdown-row">
+                      <span style={{ color: '#64748b' }}>Completed Payouts</span>
+                      <strong style={{ color: '#2563eb' }}>
+                        {formatCurrency(techWallet.lifetimeNetPayouts || 0)}
+                      </strong>
+                    </div>
+                    <div className="finance-breakdown-row">
+                      <span style={{ color: '#64748b' }}>Balance Corrections</span>
+                      <strong
+                        style={{
+                          color:
+                            (techWallet.lifetimeAdjustmentsCredit || 0) >= (techWallet.lifetimeAdjustmentsDebit || 0)
+                              ? '#16a34a'
+                              : '#dc2626'
+                        }}
+                      >
+                        {formatCurrency((techWallet.lifetimeAdjustmentsCredit || 0) - (techWallet.lifetimeAdjustmentsDebit || 0))}
+                      </strong>
+                    </div>
                   </div>
                 </div>
               </div>
 
-              {/* Recent Transactions Table for Selected Technician */}
-              <div className="admin-card" style={{ padding: 0, overflow: 'hidden' }}>
+              {/* Recent Transactions */}
+              <div className="admin-table-wrapper">
                 <div style={{ padding: '0.85rem 1.25rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <h3 style={{ fontSize: '0.875rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>
-                    Recent Wallet Ledger Entries ({techWallet.recentTransactions?.length || 0})
+                  <h3 className="admin-card-title">
+                    Recent Transactions ({techWallet.recentTransactions?.length || 0})
                   </h3>
-                  <span style={{ fontSize: '0.75rem', color: '#64748b' }}>
-                    Authoritative Before / After Balance Progression
-                  </span>
                 </div>
-                <table className="admin-table">
-                  <thead>
-                    <tr>
-                      <th style={{ width: '80px' }}>Txn ID</th>
-                      <th style={{ width: '140px' }}>Timestamp (UTC)</th>
-                      <th style={{ width: '90px' }}>Job ID</th>
-                      <th style={{ width: '160px' }}>Transaction Type</th>
-                      <th style={{ textAlign: 'right', width: '120px' }}>Amount</th>
-                      <th style={{ textAlign: 'right', width: '180px' }}>Balance Progression</th>
-                      <th>Description</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(!techWallet.recentTransactions || techWallet.recentTransactions.length === 0) ? (
-                      <tr>
-                        <td colSpan="7" style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>
-                          No ledger transactions recorded for this technician.
-                        </td>
-                      </tr>
-                    ) : (
-                      techWallet.recentTransactions.map((tx) => (
-                        <tr key={tx.transactionId}>
-                          <td style={{ fontWeight: 600, color: '#334155' }}>#{tx.transactionId}</td>
-                          <td style={{ fontSize: '0.75rem', color: '#64748b' }}>{formatDateTime(tx.createdAtUtc)}</td>
-                          <td>
-                            {tx.jobId ? (
-                              <span style={{ padding: '0.15rem 0.4rem', backgroundColor: '#f1f5f9', borderRadius: '4px', fontSize: '0.72rem', fontWeight: 600, color: '#334155' }}>
-                                Job #{tx.jobId}
-                              </span>
-                            ) : (
-                              <span style={{ color: '#cbd5e1' }}>—</span>
-                            )}
-                          </td>
-                          <td>{renderTransactionTypeBadge(tx.transactionTypeName)}</td>
-                          <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{renderSignedAmount(tx)}</td>
-                          <td style={{ textAlign: 'right', fontSize: '0.75rem', whiteSpace: 'nowrap' }}>
-                            <span style={{ color: '#64748b' }}>{formatCurrency(tx.balanceBefore)}</span>
-                            <span style={{ color: '#94a3b8', margin: '0 0.35rem' }}>→</span>
-                            <span style={{ fontWeight: 700, color: '#0f172a' }}>{formatCurrency(tx.balanceAfter)}</span>
-                          </td>
-                          <td style={{ fontSize: '0.75rem', color: '#334155' }}>
-                            <div>{tx.description}</div>
-                            {tx.externalReferenceNumber && (
-                              <div style={{ fontSize: '0.7rem', color: '#64748b' }}>Ref: {tx.externalReferenceNumber}</div>
-                            )}
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Recorded Payouts Table for Selected Technician */}
-              {techWallet.recentPayouts && techWallet.recentPayouts.length > 0 && (
-                <div className="admin-card" style={{ padding: 0, overflow: 'hidden' }}>
-                  <div style={{ padding: '0.85rem 1.25rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <h3 style={{ fontSize: '0.875rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>
-                      Bank Payout Disbursements ({techWallet.recentPayouts.length})
-                    </h3>
-                  </div>
+                <div className="finance-table-scroll">
                   <table className="admin-table">
                     <thead>
                       <tr>
-                        <th style={{ width: '80px' }}>Payout ID</th>
-                        <th style={{ width: '140px' }}>Disbursed Date</th>
-                        <th style={{ textAlign: 'right', width: '120px' }}>Amount</th>
-                        <th>Bank & Masked Account</th>
-                        <th>Bank Transfer Ref</th>
-                        <th>Admin Notes</th>
-                        <th style={{ width: '110px' }}>Status</th>
-                        <th style={{ width: '120px', textAlign: 'center' }}>Action</th>
+                        <th style={{ width: '110px' }}>Transaction ID</th>
+                        <th style={{ width: '145px' }}>Date</th>
+                        <th style={{ width: '90px' }}>Job</th>
+                        <th style={{ width: '175px' }}>Transaction</th>
+                        <th style={{ textAlign: 'right', width: '125px' }}>Amount</th>
+                        <th style={{ textAlign: 'right', width: '150px' }}>Balance After</th>
+                        <th>Details</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {techWallet.recentPayouts.map((po) => (
-                        <tr key={po.payoutId}>
-                          <td style={{ fontWeight: 600 }}>#{po.payoutId}</td>
-                          <td style={{ fontSize: '0.75rem', color: '#64748b' }}>{formatDateTime(po.disbursedAtUtc)}</td>
-                          <td style={{ textAlign: 'right', fontWeight: 700, color: po.isReversed ? '#94a3b8' : '#dc2626' }}>
-                            {formatCurrency(po.amount)}
-                          </td>
-                          <td style={{ fontSize: '0.75rem' }}>
-                            <strong>{po.bankName}</strong>
-                            <div style={{ color: '#64748b' }}>{po.accountNumberMasked}</div>
-                          </td>
-                          <td style={{ fontSize: '0.75rem' }}>
-                            <code style={{ backgroundColor: '#f1f5f9', padding: '0.15rem 0.35rem', borderRadius: '3px' }}>
-                              {po.bankTransferReference}
-                            </code>
-                          </td>
-                          <td style={{ fontSize: '0.75rem', color: '#334155' }}>
-                            {po.adminNotes}
-                            {po.isReversed && (
-                              <div style={{ color: '#991b1b', marginTop: '0.2rem' }}>
-                                <strong>Reversal Reason:</strong> {po.reversalReason}
-                              </div>
-                            )}
-                          </td>
-                          <td>
-                            {po.isReversed ? (
-                              <span style={{ padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.72rem', fontWeight: 600, backgroundColor: '#fef2f2', color: '#991b1b', border: '1px solid #fecaca' }}>
-                                Reversed
-                              </span>
-                            ) : (
-                              <span style={{ padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.72rem', fontWeight: 600, backgroundColor: '#ecfdf5', color: '#065f46', border: '1px solid #a7f3d0' }}>
-                                Disbursed
-                              </span>
-                            )}
-                          </td>
-                          <td style={{ textAlign: 'center' }}>
-                            {!po.isReversed ? (
-                              <button
-                                type="button"
-                                className="admin-btn admin-btn-danger admin-btn-sm"
-                                onClick={() => handleOpenReversalModal(po)}
-                              >
-                                Reverse
-                              </button>
-                            ) : (
-                              <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Reversed</span>
-                            )}
+                      {(!techWallet.recentTransactions || techWallet.recentTransactions.length === 0) ? (
+                        <tr>
+                          <td colSpan="7" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                            No transactions recorded for this technician yet.
                           </td>
                         </tr>
-                      ))}
+                      ) : (
+                        techWallet.recentTransactions.map((tx) => (
+                          <tr key={tx.transactionId}>
+                            <td style={{ fontWeight: 600, color: '#0f172a' }}>#{tx.transactionId}</td>
+                            <td style={{ fontSize: '0.78rem', color: '#64748b', whiteSpace: 'nowrap' }}>
+                              {formatDateTime(tx.createdAtUtc)}
+                            </td>
+                            <td>
+                              {tx.jobId ? (
+                                <span className="finance-badge finance-badge-neutral">Job #{tx.jobId}</span>
+                              ) : (
+                                <span style={{ color: '#cbd5e1' }}>—</span>
+                              )}
+                            </td>
+                            <td>{renderTransactionBadge(tx.transactionTypeName)}</td>
+                            <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{renderSignedAmount(tx)}</td>
+                            <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                              <div style={{ fontWeight: 700, color: tx.balanceAfter < 0 ? '#dc2626' : '#0f172a' }}>
+                                {formatCurrency(tx.balanceAfter)}
+                              </div>
+                              <div style={{ fontSize: '0.7rem', color: '#64748b' }}>
+                                Before: {formatCurrency(tx.balanceBefore)}
+                              </div>
+                            </td>
+                            <td>{renderTransactionDetails(tx)}</td>
+                          </tr>
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>
-              )}
+              </div>
 
+              {/* Previous Payouts */}
+              {techWallet.recentPayouts && techWallet.recentPayouts.length > 0 && (
+                <div className="admin-table-wrapper">
+                  <div style={{ padding: '0.85rem 1.25rem', borderBottom: '1px solid #e2e8f0' }}>
+                    <h3 className="admin-card-title">
+                      Previous Payouts ({techWallet.recentPayouts.length})
+                    </h3>
+                  </div>
+                  <div className="finance-table-scroll">
+                    <table className="admin-table">
+                      <thead>
+                        <tr>
+                          <th style={{ width: '90px' }}>Payout ID</th>
+                          <th style={{ width: '145px' }}>Date</th>
+                          <th style={{ textAlign: 'right', width: '125px' }}>Amount</th>
+                          <th>Bank Account</th>
+                          <th>Reference</th>
+                          <th>Notes</th>
+                          <th style={{ width: '110px' }}>Status</th>
+                          <th style={{ width: '130px', textAlign: 'center' }}>Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {techWallet.recentPayouts.map((po) => (
+                          <tr key={po.payoutId}>
+                            <td style={{ fontWeight: 600 }}>#{po.payoutId}</td>
+                            <td style={{ fontSize: '0.78rem', color: '#64748b', whiteSpace: 'nowrap' }}>
+                              {formatDateTime(po.disbursedAtUtc)}
+                            </td>
+                            <td style={{ textAlign: 'right', fontWeight: 700, color: po.isReversed ? '#64748b' : '#0f172a' }}>
+                              {formatCurrency(po.amount)}
+                            </td>
+                            <td style={{ fontSize: '0.78rem' }}>
+                              <strong>{po.bankName}</strong>
+                              <div style={{ color: '#64748b' }}>{po.accountNumberMasked}</div>
+                            </td>
+                            <td style={{ fontSize: '0.78rem' }}>
+                              <code style={{ backgroundColor: '#f1f5f9', padding: '0.15rem 0.35rem', borderRadius: '3px' }}>
+                                {po.bankTransferReference}
+                              </code>
+                            </td>
+                            <td style={{ fontSize: '0.78rem', color: '#334155' }}>
+                              {po.adminNotes}
+                              {po.isReversed && (
+                                <div style={{ color: '#991b1b', marginTop: '0.2rem' }}>
+                                  <strong>Cancelled:</strong> {po.reversalReason}
+                                </div>
+                              )}
+                            </td>
+                            <td>
+                              {po.isReversed ? (
+                                <span className="finance-badge finance-badge-red">Cancelled</span>
+                              ) : (
+                                <span className="finance-badge finance-badge-green">Completed</span>
+                              )}
+                            </td>
+                            <td style={{ textAlign: 'center' }}>
+                              {!po.isReversed ? (
+                                <button
+                                  type="button"
+                                  className="admin-btn admin-btn-danger admin-btn-sm"
+                                  onClick={() => handleOpenReversalModal(po)}
+                                >
+                                  Cancel Payout
+                                </button>
+                              ) : (
+                                <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Cancelled</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
           {!selectedTechId && !techWalletLoading && (
-            <div className="admin-card" style={{ textAlign: 'center', padding: '3.5rem 1rem', color: '#94a3b8' }}>
-              <WalletIcon size={36} color="#cbd5e1" style={{ marginBottom: '0.75rem' }} />
-              <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#475569' }}>
-                No Technician Selected
+            <div className="admin-card" style={{ textAlign: 'center', padding: '3rem 1rem', color: '#64748b' }}>
+              <WalletIcon size={32} color="#94a3b8" style={{ marginBottom: '0.6rem' }} />
+              <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#0f172a' }}>
+                Select a Technician
               </div>
               <div style={{ fontSize: '0.8125rem', marginTop: '0.25rem' }}>
-                Please choose a technician from the selector above to inspect their virtual wallet balance, lifetime metrics, and immutable ledger history.
+                Choose a technician above to view their current balance, commission owed, payouts, and transactions.
               </div>
             </div>
           )}
-
         </div>
       )}
 
-      {/* ------------------------------------------------------------------------
-          TAB 4: PAYOUT MANAGEMENT
-          ------------------------------------------------------------------------ */}
+      {/* ========================================================================
+          TAB 4: PAYOUTS
+          ======================================================================== */}
       {activeTab === 'payouts' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: '1.5rem', alignItems: 'start' }}>
-          
-          {/* Record Payout Form Card */}
+        <div className="finance-two-col">
+          {/* Record a Technician Payment Form */}
           <div className="admin-card">
             <div className="admin-card-header">
-              <h3 className="admin-card-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <ArrowUpRightIcon size={18} color="#2563eb" />
-                Record Confirmed Bank Payout
-              </h3>
+              <h2 className="admin-card-title">Record a Technician Payment</h2>
             </div>
 
-            <p style={{ fontSize: '0.8125rem', color: '#64748b', marginBottom: '1.25rem' }}>
-              Record an external bank transfer (SLIPS/CEFT) that has already been executed via your banking portal. The technician's wallet balance will be debited immediately.
+            <p style={{ fontSize: '0.8125rem', color: '#64748b', marginTop: 0, marginBottom: '1rem' }}>
+              Enter the details of a bank payment that you have already sent to the technician.
             </p>
 
             {payoutSuccess && (
-              <div style={{ padding: '0.85rem', backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '6px', color: '#065f46', marginBottom: '1rem', fontSize: '0.8125rem' }}>
-                <CheckIcon size={14} color="#059669" style={{ marginRight: '0.35rem' }} />
-                {payoutSuccess}
+              <div className="finance-alert finance-alert-success" style={{ marginBottom: '1rem' }}>
+                <CheckIcon size={16} color="#16a34a" style={{ flexShrink: 0, marginTop: '0.1rem' }} />
+                <span>{payoutSuccess}</span>
               </div>
             )}
 
             {payoutError && (
-              <div style={{ padding: '0.85rem', backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '6px', color: '#991b1b', marginBottom: '1rem', fontSize: '0.8125rem' }}>
-                <AlertTriangleIcon size={14} color="#dc2626" style={{ marginRight: '0.35rem' }} />
-                {payoutError}
+              <div className="finance-alert finance-alert-error" style={{ marginBottom: '1rem' }}>
+                <AlertTriangleIcon size={16} color="#dc2626" style={{ flexShrink: 0, marginTop: '0.1rem' }} />
+                <span>{payoutError}</span>
               </div>
             )}
 
             <form onSubmit={handleRecordPayout} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              
-              {/* Technician Dropdown */}
               <div className="admin-form-group">
                 <label className="admin-label">Technician *</label>
                 <select
@@ -1325,75 +1352,71 @@ const AdminFinancialManagement = () => {
                     const pid = t.profileId ?? t.id;
                     return (
                       <option key={pid} value={pid}>
-                        {t.name} (Profile #{pid})
+                        {t.name}
                       </option>
                     );
                   })}
                 </select>
-                {techWallet && payoutForm.electricianProfileId && (
-                  <div style={{ marginTop: '0.4rem', fontSize: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
-                    <div style={{ color: '#2563eb', fontWeight: 600 }}>
-                      Wallet Balance: {formatCurrency(techWallet.currentWalletBalance)}
+                {techWallet && String(techWallet.profileId) === String(payoutForm.electricianProfileId) && (
+                  <div style={{ marginTop: '0.35rem', padding: '0.6rem 0.75rem', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '4px', fontSize: '0.78rem', display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                    <div>
+                      Current Balance: <strong>{formatCurrency(techWallet.currentWalletBalance)}</strong>
                     </div>
                     {techWallet.outstandingCommissionDebt > 0 && (
                       <div style={{ color: '#dc2626', fontWeight: 600 }}>
-                        ⚠️ Outstanding Commission Debt: {formatCurrency(techWallet.outstandingCommissionDebt)} (Payouts Locked)
+                        Commission Owed: {formatCurrency(techWallet.outstandingCommissionDebt)} (Payout Locked)
                       </div>
                     )}
-                    <div style={{ color: techWallet.outstandingCommissionDebt > 0 ? '#b45309' : '#16a34a', fontWeight: 600 }}>
-                      Withdrawable Funds: {techWallet.outstandingCommissionDebt > 0 ? 'LKR 0.00' : formatCurrency(techWallet.availablePayoutBalance)}
+                    <div style={{ color: techWallet.outstandingCommissionDebt > 0 ? '#d97706' : '#16a34a', fontWeight: 600 }}>
+                      Available to Withdraw:{' '}
+                      {techWallet.outstandingCommissionDebt > 0
+                        ? formatCurrency(0)
+                        : formatCurrency(techWallet.availablePayoutBalance)}
                     </div>
                   </div>
                 )}
               </div>
 
-              {/* Amount */}
               <div className="admin-form-group">
-                <label className="admin-label">Payout Amount (LKR) *</label>
+                <label className="admin-label">Payment Amount (LKR) *</label>
                 <input
                   type="number"
                   step="0.01"
-                  min="0.01"
+                  min="1000"
                   className="admin-input"
-                  placeholder="e.g. 15000.00"
+                  placeholder="Minimum LKR 1,000.00"
                   value={payoutForm.amount}
                   onChange={(e) => setPayoutForm({ ...payoutForm, amount: e.target.value })}
                   required
                 />
               </div>
 
-              {/* Bank Name */}
               <div className="admin-form-group">
                 <label className="admin-label">Bank Name *</label>
                 <input
                   type="text"
                   className="admin-input"
-                  placeholder="e.g. Commercial Bank of Ceylon / Bank of Ceylon"
+                  placeholder="e.g. Commercial Bank / Bank of Ceylon"
                   value={payoutForm.bankName}
                   onChange={(e) => setPayoutForm({ ...payoutForm, bankName: e.target.value })}
                   required
                 />
               </div>
 
-              {/* Masked Account Number */}
               <div className="admin-form-group">
                 <label className="admin-label">Masked Account Number *</label>
                 <input
                   type="text"
                   className="admin-input"
-                  placeholder="e.g. ****1234 or XXXX5678"
+                  placeholder="e.g. ****1234"
                   value={payoutForm.accountNumberMasked}
                   onChange={(e) => setPayoutForm({ ...payoutForm, accountNumberMasked: e.target.value })}
                   required
                 />
-                <span style={{ fontSize: '0.7rem', color: '#64748b' }}>
-                  Raw account numbers are strictly prohibited. Enforce masking pattern (e.g. <code>****1234</code>).
-                </span>
               </div>
 
-              {/* Bank Transfer Reference */}
               <div className="admin-form-group">
-                <label className="admin-label">Bank Transfer Reference (SLIPS / CEFT) *</label>
+                <label className="admin-label">Bank Transfer Reference *</label>
                 <input
                   type="text"
                   className="admin-input"
@@ -1404,20 +1427,18 @@ const AdminFinancialManagement = () => {
                 />
               </div>
 
-              {/* Administrative Notes */}
               <div className="admin-form-group">
-                <label className="admin-label">Administrative Notes (Min 5 chars) *</label>
+                <label className="admin-label">Notes *</label>
                 <textarea
                   className="admin-textarea"
-                  rows="3"
-                  placeholder="Provide audit notes regarding the payment verification..."
+                  rows="2"
+                  placeholder="Short note about this bank transfer..."
                   value={payoutForm.adminNotes}
                   onChange={(e) => setPayoutForm({ ...payoutForm, adminNotes: e.target.value })}
                   required
                 />
               </div>
 
-              {/* Explicit Confirmation Checkbox (Mandatory boolean) */}
               <div style={{ padding: '0.75rem', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '4px' }}>
                 <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', cursor: 'pointer', fontSize: '0.8125rem', color: '#0f172a' }}>
                   <input
@@ -1428,7 +1449,7 @@ const AdminFinancialManagement = () => {
                     required
                   />
                   <span>
-                    <strong>Mandatory Payout Confirmation:</strong> I explicitly confirm that the external bank transfer has already been completed via banking portal.
+                    <strong>Confirm Bank Transfer:</strong> I confirm that this bank payment has already been sent.
                   </span>
                 </label>
               </div>
@@ -1436,89 +1457,86 @@ const AdminFinancialManagement = () => {
               <button
                 type="submit"
                 className="admin-btn admin-btn-primary"
-                style={{ marginTop: '0.5rem', padding: '0.65rem 1rem' }}
+                style={{ padding: '0.65rem 1rem' }}
                 disabled={payoutSubmitting || !payoutForm.confirmBankTransferCompleted}
               >
-                {payoutSubmitting ? 'Recording & Debiting...' : 'Record Confirmed Bank Payout'}
+                {payoutSubmitting ? 'Recording Payment...' : 'Record Payment'}
               </button>
-
             </form>
           </div>
 
-          {/* Operational Instructions & Safety Invariants */}
+          {/* Payout Guidelines & Cancel a Payout Info */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <div className="admin-card" style={{ borderLeft: '4px solid #f59e0b' }}>
-              <h3 style={{ fontSize: '0.9rem', fontWeight: 700, color: '#0f172a', margin: '0 0 0.5rem 0' }}>
-                Payout Safety & Anti-Fraud Invariants
-              </h3>
-              <ul style={{ fontSize: '0.78rem', color: '#475569', paddingLeft: '1.25rem', lineHeight: 1.6, margin: 0 }}>
-                <li>
-                  <strong>Out-of-Band Disbursal:</strong> ElectroSL does not store debit cards or initiate direct ACH debits. All technician payouts are disbursed out-of-band via Sri Lankan banking rails (CEFT/SLIPS/RTGS).
-                </li>
-                <li>
-                  <strong>Negative Balance Prevention:</strong> Payout recording fails with HTTP 400 if the payout amount exceeds the technician's available virtual wallet balance.
-                </li>
-                <li>
-                  <strong>Mandatory Confirmation:</strong> The backend strictly rejects requests where <code>ConfirmBankTransferCompleted</code> is false or missing.
-                </li>
-                <li>
-                  <strong>Account Masking:</strong> Full bank account numbers must never be entered or stored in plain text to protect technician PII.
-                </li>
+            <div className="finance-alert finance-alert-warning">
+              <AlertTriangleIcon size={16} color="#d97706" style={{ flexShrink: 0, marginTop: '0.1rem' }} />
+              <div>
+                <strong>Important</strong>
+                <div style={{ marginTop: '0.25rem' }}>
+                  Only record payments that have already been transferred. Never enter a full bank account number.
+                </div>
+              </div>
+            </div>
+
+            <div className="admin-card">
+              <div className="admin-card-header">
+                <h3 className="admin-card-title">Payout Rules</h3>
+              </div>
+              <ul style={{ fontSize: '0.8125rem', color: '#475569', paddingLeft: '1.2rem', lineHeight: 1.7, margin: 0 }}>
+                <li>Minimum payout amount is <strong>{formatCurrency(MIN_PAYOUT_AMOUNT)}</strong>.</li>
+                <li>Payment cannot exceed the technician&apos;s available balance.</li>
+                <li>Technicians who owe commission cannot receive payouts until the commission is cleared.</li>
               </ul>
             </div>
 
             <div className="admin-card">
-              <h3 style={{ fontSize: '0.9rem', fontWeight: 700, color: '#0f172a', margin: '0 0 0.5rem 0' }}>
-                Handling Bounced or Failed Payouts
-              </h3>
-              <p style={{ fontSize: '0.78rem', color: '#475569', lineHeight: 1.5, margin: '0 0 0.75rem 0' }}>
-                If a bank transfer bounces or is rejected by the beneficiary bank, administrators can execute an audited <strong>Payout Reversal</strong>.
+              <div className="admin-card-header">
+                <h3 className="admin-card-title">Cancel a Payout</h3>
+              </div>
+              <p style={{ fontSize: '0.8125rem', color: '#475569', lineHeight: 1.6, margin: '0 0 0.75rem 0' }}>
+                If a bank transfer failed or bounced, go to <strong>Technician Balances</strong>, select the technician, and click <strong>Cancel Payout</strong> next to the payment.
               </p>
-              <p style={{ fontSize: '0.78rem', color: '#475569', lineHeight: 1.5, margin: 0 }}>
-                Reversals acquire a row-level database lock, verify the payout has not already been reversed, and credit the funds back to the technician's wallet with an immutable ledger entry.
-              </p>
+              <button
+                type="button"
+                className="admin-btn admin-btn-secondary admin-btn-sm"
+                onClick={() => setActiveTab('technicians')}
+              >
+                Go to Technician Balances
+              </button>
             </div>
           </div>
-
         </div>
       )}
 
-      {/* ------------------------------------------------------------------------
-          TAB 5: WALLET ADJUSTMENTS
-          ------------------------------------------------------------------------ */}
+      {/* ========================================================================
+          TAB 5: ADJUSTMENTS
+          ======================================================================== */}
       {activeTab === 'adjustments' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: '1.5rem', alignItems: 'start' }}>
-          
-          {/* Adjustment Form Card */}
+        <div className="finance-two-col">
+          {/* Correct Technician Balance Form */}
           <div className="admin-card">
             <div className="admin-card-header">
-              <h3 className="admin-card-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <CreditCardIcon size={18} color="#2563eb" />
-                Audited Wallet Balance Adjustment
-              </h3>
+              <h2 className="admin-card-title">Correct Technician Balance</h2>
             </div>
 
-            <p style={{ fontSize: '0.8125rem', color: '#64748b', marginBottom: '1.25rem' }}>
-              Perform an authorized balance adjustment (Credit or Debit) for a technician. Every adjustment requires a mandatory administrative audit reason and is permanently recorded in the ledger.
+            <p style={{ fontSize: '0.8125rem', color: '#64748b', marginTop: 0, marginBottom: '1rem' }}>
+              Use this option to correct a technician&apos;s balance when there is a verified mistake or an approved reimbursement.
             </p>
 
             {adjustmentSuccess && (
-              <div style={{ padding: '0.85rem', backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '6px', color: '#065f46', marginBottom: '1rem', fontSize: '0.8125rem' }}>
-                <CheckIcon size={14} color="#059669" style={{ marginRight: '0.35rem' }} />
-                {adjustmentSuccess}
+              <div className="finance-alert finance-alert-success" style={{ marginBottom: '1rem' }}>
+                <CheckIcon size={16} color="#16a34a" style={{ flexShrink: 0, marginTop: '0.1rem' }} />
+                <span>{adjustmentSuccess}</span>
               </div>
             )}
 
             {adjustmentError && (
-              <div style={{ padding: '0.85rem', backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '6px', color: '#991b1b', marginBottom: '1rem', fontSize: '0.8125rem' }}>
-                <AlertTriangleIcon size={14} color="#dc2626" style={{ marginRight: '0.35rem' }} />
-                {adjustmentError}
+              <div className="finance-alert finance-alert-error" style={{ marginBottom: '1rem' }}>
+                <AlertTriangleIcon size={16} color="#dc2626" style={{ flexShrink: 0, marginTop: '0.1rem' }} />
+                <span>{adjustmentError}</span>
               </div>
             )}
 
             <form onSubmit={handleInitiateAdjustment} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              
-              {/* Technician Dropdown */}
               <div className="admin-form-group">
                 <label className="admin-label">Technician *</label>
                 <select
@@ -1536,23 +1554,22 @@ const AdminFinancialManagement = () => {
                     const pid = t.profileId ?? t.id;
                     return (
                       <option key={pid} value={pid}>
-                        {t.name} (Profile #{pid})
+                        {t.name}
                       </option>
                     );
                   })}
                 </select>
-                {techWallet && adjustmentForm.electricianProfileId && (
-                  <div style={{ fontSize: '0.75rem', color: '#2563eb', fontWeight: 600, marginTop: '0.2rem' }}>
-                    Current Wallet Balance: {formatCurrency(techWallet.currentWalletBalance)}
+                {techWallet && String(techWallet.profileId) === String(adjustmentForm.electricianProfileId) && (
+                  <div style={{ fontSize: '0.78rem', color: '#2563eb', fontWeight: 600, marginTop: '0.2rem' }}>
+                    Current Balance: {formatCurrency(techWallet.currentWalletBalance)}
                   </div>
                 )}
               </div>
 
-              {/* Adjustment Type */}
               <div className="admin-form-group">
                 <label className="admin-label">Adjustment Type *</label>
-                <div style={{ display: 'flex', gap: '1rem' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', cursor: 'pointer', fontSize: '0.8125rem' }}>
+                <div style={{ display: 'flex', gap: '1.25rem', flexWrap: 'wrap' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer', fontSize: '0.85rem' }}>
                     <input
                       type="radio"
                       name="adjustmentType"
@@ -1560,9 +1577,9 @@ const AdminFinancialManagement = () => {
                       checked={adjustmentForm.type === 'Credit'}
                       onChange={() => setAdjustmentForm({ ...adjustmentForm, type: 'Credit' })}
                     />
-                    <strong style={{ color: '#16a34a' }}>Credit (+)</strong> (Add funds to wallet)
+                    <strong style={{ color: '#16a34a' }}>Add Money (+)</strong>
                   </label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', cursor: 'pointer', fontSize: '0.8125rem' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer', fontSize: '0.85rem' }}>
                     <input
                       type="radio"
                       name="adjustmentType"
@@ -1570,142 +1587,122 @@ const AdminFinancialManagement = () => {
                       checked={adjustmentForm.type === 'Debit'}
                       onChange={() => setAdjustmentForm({ ...adjustmentForm, type: 'Debit' })}
                     />
-                    <strong style={{ color: '#dc2626' }}>Debit (-)</strong> (Deduct funds from wallet)
+                    <strong style={{ color: '#dc2626' }}>Deduct Money (-)</strong>
                   </label>
                 </div>
               </div>
 
-              {/* Amount */}
               <div className="admin-form-group">
-                <label className="admin-label">Adjustment Amount (LKR) *</label>
+                <label className="admin-label">Amount (LKR) *</label>
                 <input
                   type="number"
                   step="0.01"
                   min="0.01"
                   className="admin-input"
-                  placeholder="e.g. 5000.00"
+                  placeholder="e.g. 2500.00"
                   value={adjustmentForm.amount}
                   onChange={(e) => setAdjustmentForm({ ...adjustmentForm, amount: e.target.value })}
                   required
                 />
               </div>
 
-              {/* Reason (Min 10 characters) */}
               <div className="admin-form-group">
-                <label className="admin-label">Administrative Reason (Min 10 chars) *</label>
+                <label className="admin-label">Reason for Adjustment *</label>
                 <textarea
                   className="admin-textarea"
                   rows="3"
-                  placeholder="Document the operational or dispute justification for this adjustment..."
+                  placeholder="Explain why this balance correction is needed (at least 10 characters)..."
                   value={adjustmentForm.reason}
                   onChange={(e) => setAdjustmentForm({ ...adjustmentForm, reason: e.target.value })}
                   required
                 />
-                <span style={{ fontSize: '0.7rem', color: '#64748b' }}>
-                  {adjustmentForm.reason.length}/10 characters minimum.
+                <span style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                  {adjustmentForm.reason.trim().length}/10 characters minimum
                 </span>
               </div>
 
-              {/* External Reference Number */}
               <div className="admin-form-group">
-                <label className="admin-label">External Reference Number (Optional)</label>
+                <label className="admin-label">Reference Number (Optional)</label>
                 <input
                   type="text"
                   className="admin-input"
-                  placeholder="e.g. DISPUTE-TICKET-44829 or AUDIT-2026-11"
+                  placeholder="e.g. TICKET-44829"
                   value={adjustmentForm.externalReferenceNumber}
                   onChange={(e) => setAdjustmentForm({ ...adjustmentForm, externalReferenceNumber: e.target.value })}
                 />
               </div>
 
-              {/* Projected Balance Preview Banner */}
-              {techWallet && adjustmentForm.amount && !isNaN(parseFloat(adjustmentForm.amount)) && (
-                <div style={{ padding: '0.75rem', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '4px', fontSize: '0.78rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.25rem' }}>
-                    <span style={{ color: '#64748b' }}>Current Balance:</span>
-                    <strong>{formatCurrency(techWallet.currentWalletBalance)}</strong>
+              {techWallet &&
+                String(techWallet.profileId) === String(adjustmentForm.electricianProfileId) &&
+                adjustmentForm.amount &&
+                !isNaN(parseFloat(adjustmentForm.amount)) && (
+                  <div style={{ padding: '0.75rem', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '4px', fontSize: '0.8rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.25rem' }}>
+                      <span style={{ color: '#64748b' }}>Current Balance</span>
+                      <strong>{formatCurrency(techWallet.currentWalletBalance)}</strong>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.25rem' }}>
+                      <span style={{ color: '#64748b' }}>Adjustment</span>
+                      <strong style={{ color: adjustmentForm.type === 'Credit' ? '#16a34a' : '#dc2626' }}>
+                        {adjustmentForm.type === 'Credit' ? '+' : '-'} {formatCurrency(parseFloat(adjustmentForm.amount))}
+                      </strong>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '0.35rem', borderTop: '1px solid #cbd5e1' }}>
+                      <span style={{ fontWeight: 600, color: '#0f172a' }}>New Balance</span>
+                      <strong style={{ color: '#0f172a' }}>
+                        {formatCurrency(
+                          adjustmentForm.type === 'Credit'
+                            ? techWallet.currentWalletBalance + parseFloat(adjustmentForm.amount)
+                            : techWallet.currentWalletBalance - parseFloat(adjustmentForm.amount)
+                        )}
+                      </strong>
+                    </div>
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.25rem' }}>
-                    <span style={{ color: '#64748b' }}>Adjustment:</span>
-                    <strong style={{ color: adjustmentForm.type === 'Credit' ? '#16a34a' : '#dc2626' }}>
-                      {adjustmentForm.type === 'Credit' ? '+' : '-'} {formatCurrency(parseFloat(adjustmentForm.amount))}
-                    </strong>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '0.25rem', borderTop: '1px solid #cbd5e1' }}>
-                    <span style={{ color: '#0f172a', fontWeight: 600 }}>Projected New Balance:</span>
-                    <strong style={{ color: '#0f172a' }}>
-                      {formatCurrency(
-                        adjustmentForm.type === 'Credit'
-                          ? techWallet.currentWalletBalance + parseFloat(adjustmentForm.amount)
-                          : techWallet.currentWalletBalance - parseFloat(adjustmentForm.amount)
-                      )}
-                    </strong>
-                  </div>
-                </div>
-              )}
+                )}
 
               <button
                 type="submit"
                 className="admin-btn admin-btn-primary"
-                style={{ marginTop: '0.5rem', padding: '0.65rem 1rem' }}
+                style={{ padding: '0.65rem 1rem' }}
                 disabled={adjustmentSubmitting}
               >
-                Review & Authorize Adjustment
+                Continue & Confirm
               </button>
-
             </form>
           </div>
 
-          {/* Operational Policy Card */}
-          <div className="admin-card" style={{ borderLeft: '4px solid #2563eb' }}>
-            <h3 style={{ fontSize: '0.9rem', fontWeight: 700, color: '#0f172a', margin: '0 0 0.5rem 0' }}>
-              Adjustment Governance & Audit Policy
-            </h3>
-            <p style={{ fontSize: '0.78rem', color: '#475569', lineHeight: 1.6, margin: '0 0 0.75rem 0' }}>
-              Manual adjustments are reserved for administrative dispute resolutions, bank fee reimbursements, or verified operational errors.
-            </p>
-            <ul style={{ fontSize: '0.78rem', color: '#475569', paddingLeft: '1.25rem', lineHeight: 1.6, margin: 0 }}>
-              <li>Direct balance modification is strictly prohibited. Every balance mutation creates an audited <code>WalletTransaction</code> record.</li>
-              <li>A Debit adjustment that would result in a negative balance is automatically rejected by backend business rules.</li>
-              <li>The Admin User ID, exact UTC timestamp, and justification notes are permanently stored.</li>
-            </ul>
-          </div>
+          {/* Adjustment Notes */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <div className="finance-alert finance-alert-info">
+              <AlertTriangleIcon size={16} color="#1e40af" style={{ flexShrink: 0, marginTop: '0.1rem' }} />
+              <span>Every balance correction is recorded for administrative tracking.</span>
+            </div>
 
+            <div className="admin-card">
+              <div className="admin-card-header">
+                <h3 className="admin-card-title">Important Rules</h3>
+              </div>
+              <ul style={{ fontSize: '0.8125rem', color: '#475569', paddingLeft: '1.2rem', lineHeight: 1.7, margin: 0 }}>
+                <li>Balance corrections only change the technician&apos;s wallet balance.</li>
+                <li>They never remove or change any commission owed to ElectroSL.</li>
+                <li>A deduction cannot reduce a technician&apos;s balance below zero.</li>
+                <li>Your admin name, timestamp, and reason are saved in the transaction history.</li>
+              </ul>
+            </div>
+          </div>
         </div>
       )}
 
-      {/* ------------------------------------------------------------------------
-          MODAL: PAYOUT REVERSAL CONFIRMATION
-          ------------------------------------------------------------------------ */}
+      {/* ========================================================================
+          MODAL: CANCEL A PAYOUT
+          ======================================================================== */}
       {reversalModalOpen && payoutToReverse && (
-        <div
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.65)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-            padding: '1rem'
-          }}
-        >
-          <div
-            className="admin-card"
-            style={{
-              maxWidth: '520px',
-              width: '100%',
-              backgroundColor: '#ffffff',
-              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.2)'
-            }}
-          >
+        <div className="finance-modal-backdrop">
+          <div className="finance-modal-card">
             <div className="admin-card-header">
-              <h3 className="admin-card-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#991b1b' }}>
-                <AlertTriangleIcon size={18} color="#dc2626" />
-                Confirm Payout Reversal
+              <h3 className="admin-card-title" style={{ color: '#991b1b', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <AlertTriangleIcon size={17} color="#dc2626" />
+                Cancel a Payout
               </h3>
               <button
                 type="button"
@@ -1716,28 +1713,30 @@ const AdminFinancialManagement = () => {
               </button>
             </div>
 
-            <div style={{ marginBottom: '1rem' }}>
-              <p style={{ fontSize: '0.8125rem', color: '#475569', margin: '0 0 0.75rem 0' }}>
-                You are about to reverse bank payout <strong>#{payoutToReverse.payoutId}</strong> for <strong>{payoutToReverse.amount ? formatCurrency(payoutToReverse.amount) : ''}</strong>.
-              </p>
-              <div style={{ padding: '0.75rem', backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '4px', fontSize: '0.75rem', color: '#991b1b', lineHeight: 1.5 }}>
-                <strong>Warning:</strong> Reversing this payout will instantly credit the funds back to the technician's wallet and create an immutable reversal entry in the ledger. This action cannot be undone.
-              </div>
+            <p style={{ fontSize: '0.8125rem', color: '#334155', margin: '0 0 0.75rem 0' }}>
+              You are cancelling payout <strong>#{payoutToReverse.payoutId}</strong> for{' '}
+              <strong>{formatCurrency(payoutToReverse.amount)}</strong>.
+            </p>
+
+            <div className="finance-alert finance-alert-error" style={{ marginBottom: '1rem' }}>
+              <span>
+                The full amount will be returned to the technician&apos;s balance and recorded in the transaction history. This cannot be undone.
+              </span>
             </div>
 
             {reversalError && (
-              <div style={{ padding: '0.65rem 0.85rem', backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '4px', color: '#991b1b', marginBottom: '1rem', fontSize: '0.78rem' }}>
-                {reversalError}
+              <div className="finance-alert finance-alert-error" style={{ marginBottom: '1rem' }}>
+                <span>{reversalError}</span>
               </div>
             )}
 
             <form onSubmit={handleConfirmReversal} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
               <div className="admin-form-group">
-                <label className="admin-label">Administrative Reversal Reason (Min 10 chars) *</label>
+                <label className="admin-label">Reason for Cancellation (Min 10 chars) *</label>
                 <textarea
                   className="admin-textarea"
                   rows="3"
-                  placeholder="Specify why this bank transfer was rejected or bounced (e.g. beneficiary account closed/invalid account number)..."
+                  placeholder="e.g. Bank transfer bounced due to closed account..."
                   value={reversalForm.reversalReason}
                   onChange={(e) => setReversalForm({ ...reversalForm, reversalReason: e.target.value })}
                   required
@@ -1755,21 +1754,21 @@ const AdminFinancialManagement = () => {
                 />
               </div>
 
-              <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end', marginTop: '0.5rem' }}>
+              <div style={{ display: 'flex', gap: '0.65rem', justifyContent: 'flex-end', marginTop: '0.5rem' }}>
                 <button
                   type="button"
                   className="admin-btn admin-btn-secondary"
                   onClick={() => setReversalModalOpen(false)}
                   disabled={reversalSubmitting}
                 >
-                  Cancel
+                  Keep Payout
                 </button>
                 <button
                   type="submit"
                   className="admin-btn admin-btn-danger"
                   disabled={reversalSubmitting || reversalForm.reversalReason.trim().length < 10}
                 >
-                  {reversalSubmitting ? 'Processing Reversal...' : 'Confirm Reversal & Credit Wallet'}
+                  {reversalSubmitting ? 'Cancelling...' : 'Confirm Cancel Payout'}
                 </button>
               </div>
             </form>
@@ -1777,39 +1776,14 @@ const AdminFinancialManagement = () => {
         </div>
       )}
 
-      {/* ------------------------------------------------------------------------
-          MODAL: ADJUSTMENT AUTHORIZATION CONFIRMATION
-          ------------------------------------------------------------------------ */}
+      {/* ========================================================================
+          MODAL: CONFIRM BALANCE CORRECTION
+          ======================================================================== */}
       {adjustmentConfirmOpen && (
-        <div
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.65)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-            padding: '1rem'
-          }}
-        >
-          <div
-            className="admin-card"
-            style={{
-              maxWidth: '480px',
-              width: '100%',
-              backgroundColor: '#ffffff',
-              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.2)'
-            }}
-          >
+        <div className="finance-modal-backdrop">
+          <div className="finance-modal-card">
             <div className="admin-card-header">
-              <h3 className="admin-card-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <CreditCardIcon size={18} color="#2563eb" />
-                Authorize Wallet Balance Mutation
-              </h3>
+              <h3 className="admin-card-title">Confirm Balance Correction</h3>
               <button
                 type="button"
                 className="admin-btn admin-btn-ghost admin-btn-sm"
@@ -1819,30 +1793,43 @@ const AdminFinancialManagement = () => {
               </button>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1.25rem', fontSize: '0.8125rem' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1.25rem', fontSize: '0.825rem' }}>
               <p style={{ margin: 0, color: '#334155' }}>
-                Please review the proposed adjustment details before signing and committing:
+                Please review the details below before updating the technician&apos;s balance:
               </p>
-              
-              <div style={{ padding: '0.85rem', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '4px', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                <div><strong>Technician:</strong> Profile #{adjustmentForm.electricianProfileId}</div>
-                <div><strong>Action:</strong> <span style={{ color: adjustmentForm.type === 'Credit' ? '#16a34a' : '#dc2626', fontWeight: 700 }}>{adjustmentForm.type.toUpperCase()}</span></div>
-                <div><strong>Amount:</strong> {formatCurrency(parseFloat(adjustmentForm.amount))}</div>
-                <div><strong>Audit Reason:</strong> {adjustmentForm.reason}</div>
+
+              <div style={{ padding: '0.85rem', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '4px', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                <div>
+                  <strong>Technician:</strong> {getTechnicianName(adjustmentForm.electricianProfileId)}
+                </div>
+                <div>
+                  <strong>Type:</strong>{' '}
+                  <span style={{ color: adjustmentForm.type === 'Credit' ? '#16a34a' : '#dc2626', fontWeight: 700 }}>
+                    {adjustmentForm.type === 'Credit' ? 'Add Money (+)' : 'Deduct Money (-)'}
+                  </span>
+                </div>
+                <div>
+                  <strong>Amount:</strong> {formatCurrency(parseFloat(adjustmentForm.amount))}
+                </div>
+                <div>
+                  <strong>Reason:</strong> {adjustmentForm.reason}
+                </div>
                 {adjustmentForm.externalReferenceNumber && (
-                  <div><strong>Reference:</strong> {adjustmentForm.externalReferenceNumber}</div>
+                  <div>
+                    <strong>Reference:</strong> {adjustmentForm.externalReferenceNumber}
+                  </div>
                 )}
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
+            <div style={{ display: 'flex', gap: '0.65rem', justifyContent: 'flex-end' }}>
               <button
                 type="button"
                 className="admin-btn admin-btn-secondary"
                 onClick={() => setAdjustmentConfirmOpen(false)}
                 disabled={adjustmentSubmitting}
               >
-                Cancel
+                Back
               </button>
               <button
                 type="button"
@@ -1850,16 +1837,14 @@ const AdminFinancialManagement = () => {
                 onClick={handleExecuteAdjustment}
                 disabled={adjustmentSubmitting}
               >
-                {adjustmentSubmitting ? 'Mutating Ledger...' : 'Confirm & Commit Mutation'}
+                {adjustmentSubmitting ? 'Saving...' : 'Confirm & Save'}
               </button>
             </div>
           </div>
         </div>
       )}
-
     </div>
   );
 };
 
 export default AdminFinancialManagement;
-
