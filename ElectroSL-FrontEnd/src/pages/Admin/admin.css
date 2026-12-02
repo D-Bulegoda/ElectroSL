@@ -231,6 +231,21 @@
   vertical-align: middle;
 }
 
+.admin-tech-table th,
+.admin-tech-table td {
+  padding: 0.65rem 0.55rem;
+}
+
+.admin-tech-table th:first-child,
+.admin-tech-table td:first-child {
+  padding-left: 0.85rem;
+}
+
+.admin-tech-table th:last-child,
+.admin-tech-table td:last-child {
+  padding-right: 0.85rem;
+}
+
 /* --------------------------------------------------------------------------
    Form Elements
    -------------------------------------------------------------------------- */
