@@ -362,8 +362,8 @@ export default function TechnicianManagement({ defaultTab = 'pending' }) {
       </div>
 
       {/* Table */}
-      <div className="admin-table-wrapper">
-        <table className="admin-table">
+      <div className="admin-table-wrapper" style={{ overflowX: 'auto' }}>
+        <table className="admin-table admin-tech-table">
           <thead>
             <tr>
               <th>Technician</th>
